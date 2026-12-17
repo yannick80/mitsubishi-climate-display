@@ -1,0 +1,110 @@
+# The real user interface against the simulated air conditioner, operated by
+# LVGL events. See tests/run-ui.sh.
+esphome:
+  name: klima-ui-test
+  includes:
+    - ../ui/ui.h
+    - ../ui/setup.h
+    - ui_test.h
+  on_boot:
+    priority: -100
+    then:
+      - script.execute: build_setup
+      - lambda: |-
+          using namespace ui_test;
+          auto yes = []() { return true; };
+          steps = {
+            {"setup opens", []() { return ui::setup.is_open(); }, []() {
+               check(!id(ac).configured(), "nothing stored at first");
+               ui::setup.go(ui::Setup::UNIT_LIST);
+               ui::setup.manual();
+               lv_textarea_set_text(id(su_area), "127.0.0.1");
+               ui::setup.submit();
+             }, 3000},
+            {"connected", []() { return id(ac).trial() == esphome::mhi_aircon::MhiAircon::Trial::OK; }, []() {
+               ui::setup.tick();
+               check(label(id(su_result_title)) == "Klimaanlage verbunden", "setup: " + label(id(su_result_title)));
+               check(label(id(su_result_text)).find("a0:b1:c2:d3:e4:f5") != std::string::npos, "setup shows the module: " + label(id(su_result_text)));
+               check(id(ac).configured_host() == "127.0.0.1" && id(ac).configured_id() == "a0b1c2d3e4f5", "stored");
+               ui::setup.result_action();
+             }, 30000},
+            {"main page", []() { return id(on_main_page); }, []() {
+               id(update_ui).execute();
+               check(label(id(m_set)) == "23,0°C", "setpoint " + label(id(m_set)));
+               check(label(id(m_mode_text)) == "AUS", "mode " + label(id(m_mode_text)));
+               check(label(id(m_int)) == "25" && label(id(m_dec)) == ",7", "room " + label(id(m_int)) + label(id(m_dec)));
+               check(label(id(m_outdoor)) == "außen 10,0°", label(id(m_outdoor)));
+               click(id(key_up));
+               click(id(key_up));
+               click(id(key_power));
+               id(update_ui).execute();
+               check(label(id(m_set)) == "24,0°C", "two taps up: " + label(id(m_set)));
+               check(text_color(id(m_set)) == ui::WANTED, "pending in yellow");
+             }, 3000},
+            {"command taken", []() { return !id(ac).pending(); }, []() {
+               id(update_ui).execute();
+               check(label(id(m_set)) == "24,0°C" && text_color(id(m_set)) == ui::TEXT, "confirmed " + label(id(m_set)));
+               check(label(id(m_mode_text)) == "AUTO", "switched on: " + label(id(m_mode_text)));
+               check(id(ac).state().s.power && id(ac).state().s.setpoint == 24.0f, "the unit reports it");
+               id(show_menu_page).execute();
+             }, 15000},
+            {"menu", []() { return !id(on_main_page); }, []() {
+               click(id(mn_mode2));
+               id(ac).set_fan((id(ac).shown().fan + 1) % 5);
+               id(ac).set_fan((id(ac).shown().fan + 1) % 5);
+               lv_obj_add_state(id(mn_3d), LV_STATE_CHECKED);
+               lv_obj_send_event(id(mn_3d), LV_EVENT_VALUE_CHANGED, nullptr);
+               id(update_ui).execute();
+               check(label(id(mn_fan)) == "Stufe 2" && text_color(id(mn_fan)) == ui::WANTED, "fan " + label(id(mn_fan)));
+             }, 3000},
+            {"menu taken", []() { return !id(ac).pending(); }, []() {
+               id(update_ui).execute();
+               const auto &s = id(ac).state().s;
+               check(s.mode == mhi::Mode::HEAT && s.fan == 2 && s.entrust, "heat, fan 2, 3D auto at the unit");
+               check(label(id(mn_fan)) == "Stufe 2" && text_color(id(mn_fan)) == ui::TEXT, "menu fan " + label(id(mn_fan)));
+               check(lv_obj_has_state(id(mn_3d), LV_STATE_CHECKED), "3D switch on");
+               id(ac).set_vane_ud(3);
+             }, 15000},
+            {"vane ends 3D auto", []() { return !id(ac).pending(); }, []() {
+               const auto &s = id(ac).state().s;
+               check(s.vane_ud == 3 && !s.entrust, "vertical vane 3, 3D auto off");
+             }, 15000},
+          };
+          (void) yes;
+
+host:
+logger:
+  level: INFO
+
+external_components:
+  - source: { type: local, path: ../components }
+
+packages:
+  ui: !include ../ui/ui.yaml
+  setup: !include ../ui/setup.yaml
+
+wifi_setup:
+  id: wlan
+
+mhi_aircon:
+  id: ac
+  port: 16443
+  poll_interval: 3s
+
+time:
+  - platform: host
+    id: clock_time
+    timezone: Europe/Berlin
+
+interval:
+  - interval: 100ms
+    then:
+      - lambda: ui_test::loop();
+
+display:
+  - platform: sdl
+    id: lcd
+    headless: true
+    auto_clear_enabled: false
+    update_interval: never
+    dimensions: { width: 480, height: 480 }

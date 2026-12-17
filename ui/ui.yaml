@@ -1,0 +1,624 @@
+# =============================================================================
+#  User interface (480x480, LVGL): main page in the style of the MHI RC-ES1 wired
+#  remote, the menu with everything the Smart M-Air app offers.
+#  Runs on the display and, unchanged, in the desktop preview (docs/preview.yaml).
+#  Needs from outside: display `lcd`, time `clock_time`, the components `ac` and
+#  `wlan`, and ui/setup.yaml (script `show_setup_page`).
+# =============================================================================
+
+font:
+  - file: { type: gfonts, family: Inter, weight: 300 }
+    id: f_big
+    size: 150
+    bpp: 4
+    glyphs: "0123456789–"
+  - file: { type: gfonts, family: Inter, weight: 300 }
+    id: f_dec
+    size: 64
+    bpp: 4
+    glyphs: ",0123456789"
+  - file: { type: gfonts, family: Inter, weight: 300 }
+    id: f_unit
+    size: 36
+    bpp: 4
+    glyphs: "°C"
+  - file: { type: gfonts, family: Inter, weight: 600 }
+    id: f_set
+    size: 30
+    bpp: 4
+    glyphs: " 0123456789,–°C"
+  - file: { type: gfonts, family: Inter, weight: 500 }
+    id: f_clock
+    size: 26
+    bpp: 4
+    glyphs: " 0123456789:–"
+  - file: { type: gfonts, family: Nunito, weight: 700 }
+    id: f_title
+    size: 24
+    bpp: 4
+    glyphsets: [GF_Latin_Core]
+  - file: { type: gfonts, family: Nunito, weight: 600 }
+    id: f_text
+    size: 18
+    bpp: 4
+    glyphsets: [GF_Latin_Core]
+  - file: { type: gfonts, family: Nunito, weight: 700 }
+    id: f_small
+    size: 16
+    bpp: 4
+    glyphsets: [GF_Latin_Core]
+  - file: { type: gfonts, family: Nunito, weight: 600 }
+    id: f_tiny
+    size: 14
+    bpp: 4
+    glyphsets: [GF_Latin_Core]
+  - file: &mdi
+      type: web
+      url: https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/fonts/materialdesignicons-webfont.ttf
+    id: f_icon_top
+    size: 24
+    bpp: 4
+    glyphs:
+      - "\U000F05A9"   # wifi
+      - "\U000F05AA"   # wifi-off
+      - "\U000F1A43"   # heat-pump: compressor runs
+      - "\U000F12CB"   # snowflake-melt: defrost
+      - "\U000F0210"   # fan
+  - file: *mdi
+    id: f_icon
+    size: 28
+    bpp: 4
+    glyphs:
+      - "\U000F004D"   # arrow-left
+      - "\U000F0141"   # chevron-left
+      - "\U000F0142"   # chevron-right
+  - file: *mdi
+    id: f_icon_mode
+    size: 44
+    bpp: 4
+    glyphs: &mode_icons
+      - "\U000F1B17"   # thermostat-auto
+      - "\U000F0717"   # snowflake
+      - "\U000F0599"   # weather-sunny
+      - "\U000F0210"   # fan
+      - "\U000F058E"   # water-percent
+  - file: *mdi
+    id: f_icon_menu
+    size: 32
+    bpp: 4
+    glyphs: *mode_icons
+  - file: *mdi
+    id: f_icon_key
+    size: 44
+    bpp: 4
+    glyphs:
+      - "\U000F0210"   # fan
+      - "\U000F0140"   # chevron-down
+      - "\U000F0425"   # power
+      - "\U000F0143"   # chevron-up
+      - "\U000F035C"   # menu
+
+globals:
+  - id: on_main_page
+    type: bool
+    initial_value: "true"
+
+interval:
+  - interval: 1s
+    then:
+      - script.execute: update_ui
+
+script:
+  - id: show_main_page
+    then:
+      - lambda: ui::setup.close();
+      - lvgl.page.show: main_page
+      - globals.set: { id: on_main_page, value: "true" }
+      - script.execute: update_ui
+  - id: show_menu_page
+    then:
+      - globals.set: { id: on_main_page, value: "false" }
+      - script.execute: update_ui
+      - lvgl.page.show: menu_page
+
+  - id: update_ui
+    then:
+      - lambda: |-
+          using namespace ui;
+          auto *unit = id(ac);
+          const auto &st = unit->state();
+          const auto &w = unit->shown();
+          const bool ok = unit->configured() && unit->online() && unit->has_state();
+          const bool pend = unit->pending();
+          auto changed = [&](bool differs) { return pend && differs; };
+
+          // ---- main page
+          auto now = id(clock_time).now();
+          text(id(m_clock), now.is_valid() ? now.strftime("%H:%M") : "–:–");
+          std::string icons;
+          auto add = [&](const char *g) { icons += g; };  // spaced by letter_space
+          if (ok && st.defrost) add("\U000F12CB");
+          if (ok && st.compressor) add("\U000F1A43");
+          add(ok ? "\U000F05A9" : "\U000F05AA");
+          text(id(m_icons), icons);
+          text(id(m_outdoor), ok && !std::isnan(st.outdoor) ? "außen " + num(st.outdoor) + "°" : "");
+
+          const auto &mi = mode_info(w.mode);
+          const bool on = ok && w.power;
+          text(id(m_mode_icon), mi.icon);
+          color(id(m_mode_icon), !ok ? DIM : changed(w.mode != st.s.mode) ? WANTED : on ? mi.color : MUTED);
+          std::string label = !unit->configured() ? "NICHT EINGERICHTET"
+                              : !ok              ? (unit->error().empty() ? "VERBINDE …" : "GETRENNT")
+                              : !w.power         ? "AUS"
+                                                 : mi.label;
+          text(id(m_mode_text), label);
+          color(id(m_mode_text), !ok ? WARN : changed(w.power != st.s.power || w.mode != st.s.mode) ? WANTED
+                                 : on ? mi.color : MUTED);
+
+          // room temperature, big: "25" ",7" "°C"
+          const float t = ok ? std::round(st.indoor * 10.0f) / 10.0f : NAN;
+          if (std::isnan(t)) {
+            text(id(m_int), "–");
+            text(id(m_dec), "");
+          } else {
+            const int tenths = (int) std::lround(std::fabs(t) * 10.0f);
+            text(id(m_int), std::to_string(tenths / 10));
+            text(id(m_dec), "," + std::to_string(tenths % 10));
+          }
+          lv_obj_align_to(id(m_dec), id(m_int), LV_ALIGN_OUT_RIGHT_BOTTOM, 0, -26);
+          lv_obj_align_to(id(m_unit), id(m_int), LV_ALIGN_OUT_RIGHT_TOP, 8, 26);
+          color(id(m_int), on || !ok ? TEXT : MUTED);
+          color(id(m_dec), on || !ok ? TEXT : MUTED);
+
+          text(id(m_set), ok ? num(w.setpoint) + "°C" : "");
+          color(id(m_set), changed(w.setpoint != st.s.setpoint) ? WANTED : on ? TEXT : MUTED);
+
+          // fan: bars like the remote, "AUTO" for auto
+          const uint32_t fc = changed(w.fan != st.s.fan) ? WANTED : on ? TEXT : MUTED;
+          lv_obj_t *bars[] = {id(m_bar1), id(m_bar2), id(m_bar3), id(m_bar4)};
+          for (int i = 0; i < 4; i++) {
+            hide(bars[i], !ok);
+            border(bars[i], fc);
+            background(bars[i], fc);
+            lv_obj_set_style_bg_opa(bars[i], w.fan > i ? LV_OPA_COVER : LV_OPA_TRANSP, LV_PART_MAIN);
+          }
+          hide(id(m_fan_icon), !ok);
+          color(id(m_fan_icon), fc);
+          hide(id(m_fan_auto), !ok || w.fan != 0);
+          color(id(m_fan_auto), fc);
+
+          const std::string note = ok ? error_text(st.error) : unit->configured() ? unit->error() : "";
+          text(id(m_note), note);
+          color(id(m_note), ok ? BAD : MUTED);
+          color(id(m_power), on ? TEXT : MUTED);
+
+          // notice on top, e.g. "Nicht übernommen"
+          const std::string n = unit->notice();
+          text(id(notice_text), n);
+          hide(id(notice_box), n.empty());
+
+          // ---- menu page
+          if (id(on_main_page)) return;
+          lv_obj_t *modes[] = {id(mn_mode0), id(mn_mode1), id(mn_mode2), id(mn_mode3), id(mn_mode4)};
+          for (int i = 0; i < 5; i++) {
+            const bool sel = ok && w.mode == MODES[i].mode;
+            background(modes[i], sel ? (changed(w.mode != st.s.mode) ? 0x5A4A1A : CARD_ON) : CARD);
+            color(lv_obj_get_child(modes[i], 0), sel ? MODES[i].color : MUTED);
+            color(lv_obj_get_child(modes[i], 1), sel ? TEXT : MUTED);
+          }
+          text(id(mn_fan), ok ? fan_name(w.fan) : "–");
+          color(id(mn_fan), changed(w.fan != st.s.fan) ? WANTED : TEXT);
+          text(id(mn_ud), ok ? vane_ud_name(w.vane_ud) : "–");
+          color(id(mn_ud), changed(w.vane_ud != st.s.vane_ud) ? WANTED : w.entrust ? MUTED : TEXT);
+          text(id(mn_lr), ok ? vane_lr_name(w.vane_lr) : "–");
+          color(id(mn_lr), changed(w.vane_lr != st.s.vane_lr) ? WANTED : w.entrust ? MUTED : TEXT);
+          if (lv_obj_has_state(id(mn_3d), LV_STATE_CHECKED) != (ok && w.entrust))
+            lv_obj_set_state(id(mn_3d), LV_STATE_CHECKED, ok && w.entrust);
+          text(id(mn_power), ok && w.power ? "Ein" : "Aus");
+          color(id(mn_power), changed(w.power != st.s.power) ? WANTED : TEXT);
+          if (!ok) {
+            text(id(mn_info1), unit->configured() ? "Nicht verbunden" : "Nicht eingerichtet");
+            text(id(mn_info2), unit->error());
+            text(id(mn_info3), "");
+          } else {
+            text(id(mn_info1), "Innen " + temp(st.indoor) + " · Außen " + temp(st.outdoor));
+            text(id(mn_info2), std::string("Kompressor ") + (st.defrost ? "taut ab" : st.compressor ? "läuft" : "steht") +
+                                   (std::isnan(st.energy) ? "" : " · Energie " + num(st.energy, 2) + " kWh"));
+            text(id(mn_info3), (st.error == "00" ? std::string("Keine Störung") : "Störung " + st.error) + " · " +
+                                   unit->host());
+          }
+          color(id(mn_info3), ok && st.error != "00" ? BAD : MUTED);
+
+lvgl:
+  displays: [lcd]
+  buffer_size: 25%
+  theme:
+    label:
+      text_color: 0xF2F2F2
+      text_font: f_text
+  style_definitions:
+    - id: plain
+      bg_opa: TRANSP
+      border_width: 0
+      pad_all: 0
+    - id: pick
+      bg_color: 0x1C1C1F
+      radius: 12
+      border_width: 0
+      shadow_width: 0
+      pad_all: 0
+    - id: key                 # the five keys at the bottom, as printed on the remote
+      bg_opa: TRANSP
+      border_width: 0
+      shadow_width: 0
+      radius: 16
+      pad_all: 0
+    - id: bar
+      width: 22
+      border_width: 2
+      radius: 4
+      pad_all: 0
+      bg_opa: TRANSP
+
+  top_layer:
+    widgets:
+      - obj:                  # notice, e.g. "Nicht übernommen"
+          id: notice_box
+          align: TOP_MID
+          y: 6
+          width: 360
+          height: 40
+          bg_color: 0xFFB300
+          radius: 20
+          border_width: 0
+          pad_all: 0
+          hidden: true
+          scrollable: false
+          widgets:
+            - label: { id: notice_text, text: "", text_font: f_small, text_color: 0x1B1B1D, align: CENTER, width: 340, text_align: CENTER, long_mode: DOT }
+
+  pages:
+    - id: main_page
+      bg_color: 0x000000
+      pad_all: 0
+      scrollable: false
+      widgets:
+        - label: { id: m_clock, text: "", text_font: f_clock, x: 34, y: 22 }
+        - label: { id: m_icons, text: "", text_font: f_icon_top, text_letter_space: 12, align: TOP_RIGHT, x: -34, y: 24 }
+        - label: { id: m_outdoor, text: "", text_font: f_small, text_color: 0x8A8A8F, align: TOP_RIGHT, x: -34, y: 54 }
+        - label: { id: m_mode_icon, text: "", text_font: f_icon_mode, align: TOP_MID, y: 58 }
+        - label: { id: m_mode_text, text: "", text_font: f_small, align: TOP_MID, y: 104 }
+        - label: { id: m_int, text: "–", text_font: f_big, align: TOP_RIGHT, x: -188, y: 116 }
+        - label: { id: m_dec, text: "", text_font: f_dec }
+        - label: { id: m_unit, text: "°C", text_font: f_unit }
+        - label: { id: m_set, text: "", text_font: f_set, align: TOP_MID, y: 284 }
+        - label: { id: m_fan_icon, text: "\U000F0210", text_font: f_icon_top, x: 152, y: 342 }
+        - obj: { id: m_bar1, styles: bar, x: 192, y: 356, height: 16 }
+        - obj: { id: m_bar2, styles: bar, x: 220, y: 348, height: 24 }
+        - obj: { id: m_bar3, styles: bar, x: 248, y: 340, height: 32 }
+        - obj: { id: m_bar4, styles: bar, x: 276, y: 332, height: 40 }
+        - label: { id: m_fan_auto, text: "AUTO", text_font: f_small, x: 308, y: 350 }
+        - label: { id: m_note, text: "", text_font: f_tiny, align: TOP_MID, y: 384, width: 440, text_align: CENTER, long_mode: DOT }
+
+        # The five keys of the remote: fan, down, power, up, menu
+        - button:
+            styles: key
+            pressed: { bg_color: 0x2A2A2E, bg_opa: COVER }
+            x: 8
+            y: 400
+            width: 88
+            height: 76
+            id: key_fan
+            on_click:
+              - lambda: id(ac)->next_fan();
+              - script.execute: update_ui
+            widgets:
+              - label: { text: "\U000F0210", text_font: f_icon_key, text_color: 0x8A8A8F, align: TOP_MID, y: 4 }
+              - label: { text: "LÜFTER", text_font: f_tiny, text_color: 0x8A8A8F, align: BOTTOM_MID, y: -6 }
+        - button:
+            styles: key
+            pressed: { bg_color: 0x2A2A2E, bg_opa: COVER }
+            x: 104
+            y: 400
+            width: 88
+            height: 76
+            id: key_down
+            on_click:
+              - lambda: id(ac)->step_setpoint(-1);
+              - script.execute: update_ui
+            widgets:
+              - label: { text: "\U000F0140", text_font: f_icon_key, text_color: 0x8A8A8F, align: TOP_MID, y: 4 }
+        - button:
+            styles: key
+            pressed: { bg_color: 0x2A2A2E, bg_opa: COVER }
+            x: 196
+            y: 400
+            width: 88
+            height: 76
+            id: key_power
+            on_click:
+              - lambda: |-
+                  id(ac)->set_power(!id(ac)->shown().power);
+              - script.execute: update_ui
+            widgets:
+              - label: { id: m_power, text: "\U000F0425", text_font: f_icon_key, text_color: 0x8A8A8F, align: TOP_MID, y: 4 }
+        - button:
+            styles: key
+            pressed: { bg_color: 0x2A2A2E, bg_opa: COVER }
+            x: 288
+            y: 400
+            width: 88
+            height: 76
+            id: key_up
+            on_click:
+              - lambda: id(ac)->step_setpoint(1);
+              - script.execute: update_ui
+            widgets:
+              - label: { text: "\U000F0143", text_font: f_icon_key, text_color: 0x8A8A8F, align: TOP_MID, y: 4 }
+        - button:
+            styles: key
+            pressed: { bg_color: 0x2A2A2E, bg_opa: COVER }
+            x: 384
+            y: 400
+            width: 88
+            height: 76
+            on_click:
+              - script.execute: show_menu_page
+            widgets:
+              - label: { text: "\U000F035C", text_font: f_icon_key, text_color: 0x8A8A8F, align: TOP_MID, y: 4 }
+              - label: { text: "MENÜ", text_font: f_tiny, text_color: 0x8A8A8F, align: BOTTOM_MID, y: -6 }
+
+    - id: menu_page
+      bg_color: 0x0E0E10
+      pad_all: 0
+      scrollable: false
+      widgets:
+        - button:
+            x: 8
+            y: 4
+            width: 56
+            height: 44
+            styles: pick
+            on_click:
+              - script.execute: show_main_page
+            widgets:
+              - label: { text: "\U000F004D", text_font: f_icon, align: CENTER }
+        - label: { text: "Einstellungen", text_font: f_title, x: 78, y: 11 }
+        - obj:
+            styles: plain
+            x: 0
+            y: 56
+            width: 480
+            height: 424
+            scroll_dir: VER
+            scrollbar_mode: "OFF"
+            widgets:
+              # ---- on / off
+              - obj:
+                  styles: pick
+                  x: 12
+                  y: 0
+                  width: 456
+                  height: 58
+                  scrollable: false
+                  widgets:
+                    - label: { text: "Klimaanlage", align: LEFT_MID, x: 16 }
+                    - label: { id: mn_power, text: "", text_font: f_title, align: RIGHT_MID, x: -128 }
+                    - button:
+                        align: RIGHT_MID
+                        x: -8
+                        width: 104
+                        height: 44
+                        bg_color: 0x3A3A40
+                        radius: 10
+                        shadow_width: 0
+                        on_click:
+                          - lambda: id(ac)->set_power(!id(ac)->shown().power);
+                          - script.execute: update_ui
+                        widgets:
+                          - label: { text: "Umschalten", text_font: f_tiny, align: CENTER }
+
+              # ---- operating mode
+              - label: { text: "Betriebsart", text_font: f_small, text_color: 0x8A8A8F, x: 16, y: 70 }
+              - button: &mode_button
+                  id: mn_mode0
+                  styles: pick
+                  x: 12
+                  y: 96
+                  width: 86
+                  height: 84
+                  on_click:
+                    - lambda: id(ac)->set_mode(mhi::Mode::AUTO);
+                    - script.execute: update_ui
+                  widgets:
+                    - label: { text: "\U000F1B17", text_font: f_icon_menu, align: TOP_MID, y: 8 }
+                    - label: { text: "Auto", text_font: f_tiny, align: BOTTOM_MID, y: -8 }
+              - button:
+                  <<: *mode_button
+                  id: mn_mode1
+                  x: 104
+                  on_click:
+                    - lambda: id(ac)->set_mode(mhi::Mode::COOL);
+                    - script.execute: update_ui
+                  widgets:
+                    - label: { text: "\U000F0717", text_font: f_icon_menu, align: TOP_MID, y: 8 }
+                    - label: { text: "Kühlen", text_font: f_tiny, align: BOTTOM_MID, y: -8 }
+              - button:
+                  <<: *mode_button
+                  id: mn_mode2
+                  x: 196
+                  on_click:
+                    - lambda: id(ac)->set_mode(mhi::Mode::HEAT);
+                    - script.execute: update_ui
+                  widgets:
+                    - label: { text: "\U000F0599", text_font: f_icon_menu, align: TOP_MID, y: 8 }
+                    - label: { text: "Heizen", text_font: f_tiny, align: BOTTOM_MID, y: -8 }
+              - button:
+                  <<: *mode_button
+                  id: mn_mode3
+                  x: 288
+                  on_click:
+                    - lambda: id(ac)->set_mode(mhi::Mode::FAN);
+                    - script.execute: update_ui
+                  widgets:
+                    - label: { text: "\U000F0210", text_font: f_icon_menu, align: TOP_MID, y: 8 }
+                    - label: { text: "Lüften", text_font: f_tiny, align: BOTTOM_MID, y: -8 }
+              - button:
+                  <<: *mode_button
+                  id: mn_mode4
+                  x: 380
+                  on_click:
+                    - lambda: id(ac)->set_mode(mhi::Mode::DRY);
+                    - script.execute: update_ui
+                  widgets:
+                    - label: { text: "\U000F058E", text_font: f_icon_menu, align: TOP_MID, y: 8 }
+                    - label: { text: "Entfeuchten", text_font: f_tiny, align: BOTTOM_MID, y: -8 }
+
+              # ---- fan and vanes: ‹ value ›
+              - obj: &picker
+                  styles: pick
+                  x: 12
+                  y: 194
+                  width: 456
+                  height: 58
+                  scrollable: false
+                  widgets:
+                    - label: { text: "Ventilator", align: LEFT_MID, x: 16 }
+                    - button:
+                        x: 196
+                        y: 6
+                        width: 52
+                        height: 46
+                        bg_color: 0x3A3A40
+                        radius: 10
+                        shadow_width: 0
+                        on_click:
+                          - lambda: id(ac)->set_fan((id(ac)->shown().fan + 4) % 5);
+                          - script.execute: update_ui
+                        widgets:
+                          - label: { text: "\U000F0141", text_font: f_icon, align: CENTER }
+                    - label: { id: mn_fan, text: "", x: 248, width: 148, text_align: CENTER, align: LEFT_MID }
+                    - button:
+                        x: 396
+                        y: 6
+                        width: 52
+                        height: 46
+                        bg_color: 0x3A3A40
+                        radius: 10
+                        shadow_width: 0
+                        on_click:
+                          - lambda: id(ac)->set_fan((id(ac)->shown().fan + 1) % 5);
+                          - script.execute: update_ui
+                        widgets:
+                          - label: { text: "\U000F0142", text_font: f_icon, align: CENTER }
+              - obj:
+                  <<: *picker
+                  y: 260
+                  widgets:
+                    - label: { text: "Vert. Lamelle", align: LEFT_MID, x: 16 }
+                    - button:
+                        x: 196
+                        y: 6
+                        width: 52
+                        height: 46
+                        bg_color: 0x3A3A40
+                        radius: 10
+                        shadow_width: 0
+                        on_click:
+                          - lambda: id(ac)->set_vane_ud((id(ac)->shown().vane_ud + 4) % 5);
+                          - script.execute: update_ui
+                        widgets:
+                          - label: { text: "\U000F0141", text_font: f_icon, align: CENTER }
+                    - label: { id: mn_ud, text: "", x: 248, width: 148, text_align: CENTER, align: LEFT_MID }
+                    - button:
+                        x: 396
+                        y: 6
+                        width: 52
+                        height: 46
+                        bg_color: 0x3A3A40
+                        radius: 10
+                        shadow_width: 0
+                        on_click:
+                          - lambda: id(ac)->set_vane_ud((id(ac)->shown().vane_ud + 1) % 5);
+                          - script.execute: update_ui
+                        widgets:
+                          - label: { text: "\U000F0142", text_font: f_icon, align: CENTER }
+              - obj:
+                  <<: *picker
+                  y: 326
+                  widgets:
+                    - label: { text: "Hor. Lamelle", align: LEFT_MID, x: 16 }
+                    - button:
+                        x: 196
+                        y: 6
+                        width: 52
+                        height: 46
+                        bg_color: 0x3A3A40
+                        radius: 10
+                        shadow_width: 0
+                        on_click:
+                          - lambda: id(ac)->set_vane_lr((id(ac)->shown().vane_lr + 7) % 8);
+                          - script.execute: update_ui
+                        widgets:
+                          - label: { text: "\U000F0141", text_font: f_icon, align: CENTER }
+                    - label: { id: mn_lr, text: "", x: 248, width: 148, text_align: CENTER, align: LEFT_MID }
+                    - button:
+                        x: 396
+                        y: 6
+                        width: 52
+                        height: 46
+                        bg_color: 0x3A3A40
+                        radius: 10
+                        shadow_width: 0
+                        on_click:
+                          - lambda: id(ac)->set_vane_lr((id(ac)->shown().vane_lr + 1) % 8);
+                          - script.execute: update_ui
+                        widgets:
+                          - label: { text: "\U000F0142", text_font: f_icon, align: CENTER }
+              - obj:
+                  styles: pick
+                  x: 12
+                  y: 392
+                  width: 456
+                  height: 58
+                  scrollable: false
+                  widgets:
+                    - label: { text: "3D AUTO", align: LEFT_MID, x: 16 }
+                    - switch:
+                        id: mn_3d
+                        align: RIGHT_MID
+                        x: -16
+                        width: 72
+                        height: 36
+                        bg_color: 0x3A3A40
+                        indicator:
+                          checked:
+                            bg_color: 0x42A5F5
+                        on_change:
+                          - lambda: id(ac)->set_entrust(x);
+                          - script.execute: update_ui
+
+              # ---- values
+              - obj:
+                  styles: pick
+                  x: 12
+                  y: 462
+                  width: 456
+                  height: 92
+                  scrollable: false
+                  widgets:
+                    - label: { id: mn_info1, text: "", x: 16, y: 10, width: 424, long_mode: DOT }
+                    - label: { id: mn_info2, text: "", text_font: f_small, text_color: 0x8A8A8F, x: 16, y: 38, width: 424, long_mode: DOT }
+                    - label: { id: mn_info3, text: "", text_font: f_small, text_color: 0x8A8A8F, x: 16, y: 62, width: 424, long_mode: DOT }
+              - button:
+                  styles: pick
+                  x: 12
+                  y: 566
+                  width: 456
+                  height: 56
+                  on_click:
+                    - script.execute: show_setup_page
+                  widgets:
+                    - label: { text: "Einrichtung (WLAN, Klimaanlage)", align: LEFT_MID, x: 16 }
+                    - label: { text: "\U000F0142", text_font: f_icon, text_color: 0x8A8A8F, align: RIGHT_MID, x: -12 }
+              - obj: { styles: plain, x: 0, y: 622, width: 10, height: 16 }

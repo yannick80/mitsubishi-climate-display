@@ -1,0 +1,426 @@
+#pragma once
+// Setup on the display: Wi-Fi and air conditioner, step by step. One page (ui/setup.yaml)
+// whose parts are shown in turn; this is the logic behind it.
+#include <string>
+#include <vector>
+
+#include "esphome/components/wifi_setup/wifi_setup.h"
+#include "ui.h"
+#include "esphome/components/mhi_aircon/protocol.h"
+
+namespace ui {
+
+/// On-screen keyboard (QWERTZ) with every ASCII character: the keyboard of LVGL
+/// lacks ^ ` | ~, and Wi-Fi passwords may contain them.
+class Keyboard {
+ public:
+  enum Layout { LETTERS, SYMBOLS, NUMBERS };
+  std::function<void()> on_ok;
+
+  void create(lv_obj_t *matrix, lv_obj_t *area) {
+    matrix_ = matrix, area_ = area;
+    lv_obj_add_event_cb(matrix, [](lv_event_t *e) { static_cast<Keyboard *>(lv_event_get_user_data(e))->pressed_(); },
+                        LV_EVENT_VALUE_CHANGED, this);
+    show(LETTERS);
+  }
+  void show(Layout layout) {
+    layout_ = layout;
+    shift_ = 0;
+    draw_();
+  }
+
+ protected:
+  static constexpr const char *SHIFT = "\U000F0636", *BACK = "\U000F0B5C", *OK = "OK", *SPACE = "Leerzeichen",
+                              *TO_SYMBOLS = "#+=", *TO_LETTERS = "abc";
+
+  void draw_() {
+    static const char *const LOWER[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
+                                        "q", "w", "e", "r", "t", "z", "u", "i", "o", "p", "\n",
+                                        "a", "s", "d", "f", "g", "h", "j", "k", "l", "\n",
+                                        SHIFT, "y", "x", "c", "v", "b", "n", "m", BACK, "\n",
+                                        TO_SYMBOLS, "-", SPACE, ".", OK, nullptr};
+    static const char *const UPPER[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
+                                        "Q", "W", "E", "R", "T", "Z", "U", "I", "O", "P", "\n",
+                                        "A", "S", "D", "F", "G", "H", "J", "K", "L", "\n",
+                                        SHIFT, "Y", "X", "C", "V", "B", "N", "M", BACK, "\n",
+                                        TO_SYMBOLS, "-", SPACE, ".", OK, nullptr};
+    static const char *const SIGNS[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
+                                        "!", "\"", "#", "$", "%", "&", "/", "(", ")", "=", "\n",
+                                        "?", "*", "+", "~", "'", "`", "^", "<", ">", "|", "\n",
+                                        "{", "}", "[", "]", "\\", ";", ":", ",", "_", "@", BACK, "\n",
+                                        TO_LETTERS, "-", SPACE, ".", OK, nullptr};
+    static const char *const DIGITS[] = {"1", "2", "3", "\n", "4", "5", "6", "\n", "7", "8", "9", "\n",
+                                         ".", "0", BACK, "\n", OK, nullptr};
+    const char *const *map = layout_ == NUMBERS ? DIGITS : layout_ == SYMBOLS ? SIGNS : shift_ ? UPPER : LOWER;
+    lv_buttonmatrix_set_map(matrix_, map);
+    uint32_t button = 0;
+    for (const char *const *t = map; *t; t++) {
+      const std::string key = *t;
+      if (key == "\n") continue;
+      const bool command = key == SHIFT || key == OK || key == TO_SYMBOLS || key == TO_LETTERS;
+      lv_buttonmatrix_clear_button_ctrl(matrix_, button, LV_BUTTONMATRIX_CTRL_CHECKED);
+      // Letters react to the touch itself, what changes the page to the release.
+      if (key != BACK) lv_buttonmatrix_set_button_ctrl(matrix_, button, LV_BUTTONMATRIX_CTRL_NO_REPEAT);
+      if (command) lv_buttonmatrix_set_button_ctrl(matrix_, button, LV_BUTTONMATRIX_CTRL_CLICK_TRIG);
+      if (key == OK || (key == SHIFT && shift_)) lv_buttonmatrix_set_button_ctrl(matrix_, button, LV_BUTTONMATRIX_CTRL_CHECKED);
+      const bool wide = layout_ != NUMBERS;
+      lv_buttonmatrix_set_button_width(matrix_, button,
+                                       !wide ? 1 : key == SPACE ? 8 : key == OK ? 5 : command && key != SHIFT ? 4
+                                       : (key == SHIFT || (key == BACK && layout_ == LETTERS)) ? 3 : 2);
+      button++;
+    }
+  }
+
+  void pressed_() {
+    const uint32_t id = lv_buttonmatrix_get_selected_button(matrix_);
+    if (id == LV_BUTTONMATRIX_BUTTON_NONE) return;
+    const char *text = lv_buttonmatrix_get_button_text(matrix_, id);
+    if (!text) return;
+    const std::string key = text;  // the map may change below
+    if (key == OK) {
+      if (on_ok) on_ok();
+    } else if (key == SHIFT) {
+      shift_ = (shift_ + 1) % 3;  // one letter, all letters, off
+      draw_();
+    } else if (key == TO_SYMBOLS || key == TO_LETTERS) {
+      show(key == TO_SYMBOLS ? SYMBOLS : LETTERS);
+    } else if (key == BACK) {
+      lv_textarea_delete_char(area_);
+    } else {
+      lv_textarea_add_text(area_, key == SPACE ? " " : key.c_str());
+      if (shift_ == 1 && lv_obj_is_valid(matrix_) && key[0] >= 'A' && key[0] <= 'Z') {
+        shift_ = 0;
+        draw_();
+      }
+    }
+  }
+
+  lv_obj_t *matrix_ = nullptr, *area_ = nullptr;
+  Layout layout_ = LETTERS;
+  int shift_ = 0;
+};
+
+class Setup {
+ public:
+  enum Step { CLOSED, HOME, WIFI_LIST, WIFI_NAME, WIFI_PASSWORD, WIFI_RESULT, UNIT_LIST, UNIT_IP, UNIT_RESULT };
+
+  // ---- set once by ui/setup.yaml
+  esphome::wifi_setup::WifiSetup *wifi = nullptr;
+  esphome::mhi_aircon::MhiAircon *ac = nullptr;
+  lv_obj_t *title, *home, *home_wifi, *home_unit;
+  lv_obj_t *list, *rows, *list_hint, *list_manual;
+  lv_obj_t *input, *input_hint, *input_note, *area, *keys;
+  lv_obj_t *result, *result_icon, *result_title, *result_text, *result_button;
+  const lv_font_t *icons = nullptr, *normal = nullptr, *small = nullptr;
+  std::function<void()> leave;  // to the overview
+
+  void create() {
+    if (ready_) return;
+    ready_ = true;
+    keyboard_.create(keys, area);
+    keyboard_.on_ok = [this]() { submit(); };
+    lv_obj_set_state(area, LV_STATE_FOCUSED, true);  // shows the cursor
+    lv_obj_add_event_cb(area, [](lv_event_t *e) { static_cast<Setup *>(lv_event_get_user_data(e))->count_(); },
+                        LV_EVENT_VALUE_CHANGED, this);
+  }
+
+  bool is_open() const { return step_ != CLOSED; }
+  bool complete() const { return wifi && wifi->configured() && ac->configured(); }
+  Step step() const { return step_; }
+
+  void open() {
+    create();
+    go(HOME);
+  }
+  void close() {
+    if (!is_open()) return;
+    stop_();
+    clear_input_();
+    step_ = CLOSED;
+  }
+
+  void back() {
+    switch (step_) {
+      case HOME: leave(); return;
+      case WIFI_NAME:
+      case WIFI_PASSWORD: go(WIFI_LIST); return;
+      case WIFI_RESULT:
+        if (wifi->trial() == esphome::wifi_setup::WifiSetup::Trial::FAILED) return retry_();
+        go(HOME);
+        return;
+      case UNIT_IP: go(UNIT_LIST); return;
+      case UNIT_RESULT:
+        if (ac->trial() == esphome::mhi_aircon::MhiAircon::Trial::FAILED) return retry_();
+        go(HOME);
+        return;
+      default: go(HOME);
+    }
+  }
+
+  /// "Anderes Netz" / "IP-Adresse" below the list
+  void manual() {
+    if (step_ == WIFI_LIST) {
+      ssid_.clear();
+      open_network_ = false;
+      ask_(WIFI_NAME);
+    } else if (step_ == UNIT_LIST) {
+      id_.clear();
+      ip_ = ac->configured_host();
+      ask_(UNIT_IP);
+      lv_textarea_set_text(area, ip_.c_str());  // usually only a digit changes
+      count_();
+    }
+  }
+
+  /// "OK" on the keyboard
+  void submit() {
+    const std::string s = lv_textarea_get_text(area);
+    if (step_ == WIFI_NAME) {
+      if (s.empty() || s.size() > 32) return complain_("1 bis 32 Zeichen");
+      ssid_ = s;
+      ask_(WIFI_PASSWORD);
+    } else if (step_ == WIFI_PASSWORD) {
+      if (s.empty() && !hidden_()) return complain_("Passwort fehlt");
+      if (!s.empty() && s.size() < 8) return complain_("Mindestens 8 Zeichen");
+      wifi->try_out(ssid_, s);
+      go(WIFI_RESULT);
+    } else if (step_ == UNIT_IP) {
+      if (!mhi::valid_ip(s)) return complain_("Vier Zahlen, z. B. 192.168.1.100");
+      ip_ = s;
+      ac->try_out(id_, ip_);
+      go(UNIT_RESULT);
+    }
+  }
+
+  void result_action() {
+    if (step_ == WIFI_RESULT) {
+      if (wifi->trial() == esphome::wifi_setup::WifiSetup::Trial::OK) return go(ac->configured() ? HOME : UNIT_LIST);
+      if (wifi->trial() == esphome::wifi_setup::WifiSetup::Trial::FAILED) return retry_();
+      go(WIFI_LIST);
+    } else if (step_ == UNIT_RESULT) {
+      if (ac->trial() == esphome::mhi_aircon::MhiAircon::Trial::OK) return leave();
+      if (ac->trial() == esphome::mhi_aircon::MhiAircon::Trial::FAILED) return retry_();
+      go(UNIT_LIST);
+    }
+  }
+
+  void go(Step step) {
+    stop_();
+    if (step == HOME || step == WIFI_LIST || step == UNIT_LIST) clear_input_();
+    step_ = step;
+    hide(home, step != HOME);
+    hide(list, step != WIFI_LIST && step != UNIT_LIST);
+    hide(input, step != WIFI_NAME && step != WIFI_PASSWORD && step != UNIT_IP);
+    hide(result, step != WIFI_RESULT && step != UNIT_RESULT);
+    if (step == WIFI_LIST || step == UNIT_LIST) {
+      lv_obj_clean(rows);
+      since_ = esphome::millis();
+      text(list_manual, step == WIFI_LIST ? "Anderes Netz …" : "IP-Adresse eingeben …");
+      if (step == WIFI_LIST) wifi->start_search();
+      if (step == UNIT_LIST) ac->start_search();
+    }
+    text(title, step == HOME ? "Einrichtung" : step <= WIFI_RESULT ? "WLAN" : "Klimaanlage");
+    tick();
+  }
+
+  /// A few times per second while the page is open.
+  void tick() {
+    if (step_ == HOME) {
+      text(home_wifi, wifi->connected()    ? wifi->ssid() + " · " + wifi->ip()
+                      : wifi->configured() ? wifi->ssid() + " · nicht verbunden"
+                                           : "Noch nicht eingerichtet");
+      color(home_wifi, wifi->connected() ? ENV : WARN);
+      text(home_unit, ac->online()       ? "Verbunden · " + ac->configured_host()
+                      : ac->configured() ? ac->configured_host() + " · " + (ac->error().empty() ? "verbinde …" : ac->error())
+                                         : "Noch nicht eingerichtet");
+      color(home_unit, ac->online() ? ENV : WARN);
+    } else if (step_ == WIFI_LIST) {
+      show_networks_();
+    } else if (step_ == UNIT_LIST) {
+      show_devices_();
+    } else if (step_ == WIFI_RESULT) {
+      using Trial = esphome::wifi_setup::WifiSetup::Trial;
+      const Trial t = wifi->trial();
+      show_result_(t == Trial::RUNNING, t == Trial::OK, t == Trial::OK ? "WLAN verbunden" : "Keine Verbindung",
+                   t == Trial::OK ? ssid_ + " · " + wifi->ip() : t == Trial::RUNNING ? ssid_ : wifi->trial_error(),
+                   ac->configured() ? "Fertig" : "Weiter");
+    } else if (step_ == UNIT_RESULT) {
+      using Trial = esphome::mhi_aircon::MhiAircon::Trial;
+      const Trial t = ac->trial();
+      show_result_(t == Trial::RUNNING, t == Trial::OK, t == Trial::OK ? "Klimaanlage verbunden" : "Keine Verbindung",
+                   t == Trial::FAILED ? ac->trial_error() : t == Trial::OK ? ip_ + " · " + mac_(ac->configured_id()) : ip_,
+                   "Fertig");
+    }
+  }
+
+  /// A row of the list was tapped.
+  void pick(size_t i) {
+    if (step_ == WIFI_LIST && i < wifi->networks().size()) {
+      const auto n = wifi->networks()[i];
+      ssid_ = n.ssid;
+      open_network_ = !n.locked;
+      from_list_ = true;
+      if (n.locked) return ask_(WIFI_PASSWORD);
+      wifi->try_out(ssid_, "");
+      go(WIFI_RESULT);
+    } else if (step_ == UNIT_LIST && i < ac->found().size()) {
+      const auto d = ac->found()[i];
+      id_ = d.id;
+      ip_ = d.ip;
+      ac->try_out(id_, ip_);
+      go(UNIT_RESULT);
+    }
+  }
+
+ protected:
+  bool hidden_() const { return !from_list_; }
+
+  void stop_() {
+    if (step_ == WIFI_LIST) wifi->stop_search();
+    if (step_ == UNIT_LIST) ac->stop_search();
+    // Left before the end: the connection before comes back.
+    if (step_ == WIFI_RESULT) wifi->cancel_trial();
+    if (step_ == UNIT_RESULT) ac->cancel_trial();
+  }
+
+  void clear_input_() { lv_textarea_set_text(area, ""); }
+
+  /// What was typed is still there: one wrong character out of 16 must not mean all again.
+  void retry_() {
+    const bool wlan = step_ == WIFI_RESULT;
+    if (wlan && open_network_) return go(WIFI_LIST);
+    show_input_(wlan ? WIFI_PASSWORD : UNIT_IP);
+  }
+
+  void ask_(Step step) {
+    if (step == WIFI_NAME) from_list_ = false;
+    clear_input_();
+    show_input_(step);
+  }
+
+  void show_input_(Step step) {
+    go(step);
+    lv_textarea_set_max_length(area, step == WIFI_NAME ? 32 : step == WIFI_PASSWORD ? 63 : 15);
+    text(input_hint, step == WIFI_NAME       ? "Name des WLANs (SSID)"
+                     : step == WIFI_PASSWORD ? "Passwort für „" + ssid_ + "“"
+                                             : "IP-Adresse der Klimaanlage (WLAN-Modul)");
+    keyboard_.show(step == UNIT_IP ? Keyboard::NUMBERS : Keyboard::LETTERS);
+    count_();
+  }
+
+  void count_() {
+    const size_t n = std::string(lv_textarea_get_text(area)).size();
+    color(input_note, MUTED);
+    text(input_note, step_ == UNIT_IP                             ? "In der App: Gerät → Info, oder im Router"
+                     : step_ == WIFI_PASSWORD && !from_list_ && !n ? "Leer lassen, wenn es offen ist"
+                     : step_ == WIFI_PASSWORD                      ? std::to_string(n) + " Zeichen"
+                                                                   : "");
+  }
+  void complain_(const std::string &why) {
+    text(input_note, why);
+    color(input_note, WARN);
+  }
+
+  void show_result_(bool running, bool ok, const std::string &head, const std::string &detail, const char *next) {
+    text(result_icon, running ? "\U000F051F" : ok ? "\U000F05E0" : "\U000F0028");
+    color(result_icon, running ? MUTED : ok ? ENV : BAD);
+    text(result_title, running ? "Verbinde …" : head);
+    text(result_text, detail);
+    text(result_button, running ? "Abbrechen" : ok ? next : "Eingabe ändern");
+  }
+
+  /// Row `i` of the list, created when needed: name, small line below, icon on the right.
+  void row_(uint32_t i, const std::string &name, const std::string &sub, const char *icon) {
+    lv_obj_t *row;
+    if (i < lv_obj_get_child_count(rows)) {
+      row = lv_obj_get_child(rows, (int32_t) i);
+    } else {
+      row = lv_obj_create(rows);
+      lv_obj_remove_style_all(row);
+      lv_obj_set_size(row, 456, 54);
+      lv_obj_set_y(row, (int32_t) i * 62);
+      lv_obj_set_style_bg_color(row, lv_color_hex(CARD), LV_PART_MAIN);
+      lv_obj_set_style_bg_color(row, lv_color_hex(0x44444A), (lv_style_selector_t) LV_PART_MAIN | (lv_style_selector_t) LV_STATE_PRESSED);
+      lv_obj_set_style_bg_opa(row, LV_OPA_COVER, LV_PART_MAIN);
+      lv_obj_set_style_radius(row, 12, LV_PART_MAIN);
+      lv_obj_set_scrollable(row, false);
+      lv_obj_set_clickable(row, true);
+      lv_obj_t *a = lv_label_create(row), *b = lv_label_create(row), *c = lv_label_create(row);
+      lv_obj_set_style_text_color(row, lv_color_hex(TEXT), LV_PART_MAIN);  // inherited by the labels
+      lv_obj_set_style_text_font(a, normal, LV_PART_MAIN);
+      lv_obj_set_width(a, 370);
+      lv_label_set_long_mode(a, LV_LABEL_LONG_MODE_DOTS);
+      lv_obj_set_height(a, 24);
+      lv_obj_align(a, LV_ALIGN_TOP_LEFT, 14, 6);
+      lv_obj_set_style_text_font(b, small, LV_PART_MAIN);
+      lv_obj_set_style_text_color(b, lv_color_hex(MUTED), LV_PART_MAIN);
+      lv_obj_align(b, LV_ALIGN_TOP_LEFT, 14, 30);
+      lv_obj_set_style_text_font(c, icons, LV_PART_MAIN);
+      lv_obj_align(c, LV_ALIGN_RIGHT_MID, -14, 0);
+      lv_obj_add_event_cb(row, [](lv_event_t *e) {
+        auto *o = (lv_obj_t *) lv_event_get_current_target(e);
+        // Not here: the next step empties this list while LVGL still works with the row.
+        auto *self = static_cast<Setup *>(lv_event_get_user_data(e));
+        self->picked_ = lv_obj_get_index(o);
+        lv_async_call([](void *s) {
+          auto *me = static_cast<Setup *>(s);
+          if (me->picked_ >= 0) me->pick((size_t) me->picked_);
+          me->picked_ = -1;
+        }, self);
+      }, LV_EVENT_CLICKED, this);
+    }
+    set_row_(row, 0, name);
+    set_row_(row, 1, sub);
+    set_row_(row, 2, icon);
+  }
+  static void set_row_(lv_obj_t *row, int32_t i, const std::string &s) {
+    lv_obj_t *label = lv_obj_get_child(row, i);
+    if (s != lv_label_get_text(label)) lv_label_set_text(label, s.c_str());
+  }
+
+  void show_networks_() {
+    static const char *const OPEN[] = {"\U000F091F", "\U000F0922", "\U000F0925", "\U000F0928"};
+    static const char *const LOCKED[] = {"\U000F0921", "\U000F0924", "\U000F0927", "\U000F092A"};
+    const auto &found = wifi->networks();
+    const std::string current = wifi->connected() ? wifi->ssid() : "";
+    for (uint32_t i = 0; i < found.size(); i++) {
+      const int level = found[i].rssi > -60 ? 3 : found[i].rssi > -70 ? 2 : found[i].rssi > -80 ? 1 : 0;
+      static const char *const WORDS[] = {"sehr schwach", "schwach", "gut", "sehr gut"};
+      const std::string sub = std::string(found[i].ssid == current ? "verbunden · " : "") + "Empfang " + WORDS[level] +
+                              (found[i].locked ? "" : " · offen");
+      row_(i, found[i].ssid, sub, (found[i].locked ? LOCKED : OPEN)[level]);
+    }
+    text(list_hint, found.empty() ? "Suche WLANs …" : "Nur Netze mit 2,4 GHz");
+  }
+
+  /// "a0b1c2d3e4f5" → "a0:b1:c2:d3:e4:f5"
+  static std::string mac_(const std::string &id) {
+    if (id.size() != 12) return id;
+    std::string o;
+    for (size_t i = 0; i < 12; i += 2) o += (i ? ":" : "") + id.substr(i, 2);
+    return o;
+  }
+
+  void show_devices_() {
+    const auto &found = ac->found();
+    for (uint32_t i = 0; i < found.size(); i++)
+      row_(i, found[i].ip, "Modul " + mac_(found[i].id) + (found[i].id == ac->configured_id() ? " · bisher" : ""),
+           "\U000F0142");
+    const bool late = esphome::millis() - since_ > 15000;
+    text(list_hint, !wifi->connected()  ? "Zuerst das WLAN einrichten"
+                    : found.size() == 1 ? "Gefunden – antippen"
+                    : !found.empty()    ? "Welche Klimaanlage? Die App zeigt das Ende der Nummer."
+                    : !late             ? "Suche Klimaanlagen im WLAN …"
+                                        : "Nichts gefunden. Ist sie im selben WLAN?");
+  }
+
+  Keyboard keyboard_;
+  bool ready_ = false, open_network_ = false, from_list_ = false;
+  Step step_ = CLOSED;
+  std::string ssid_, id_, ip_;
+  uint32_t since_ = 0;
+  int32_t picked_ = -1;
+};
+inline Setup setup;
+
+}  // namespace ui

@@ -1,0 +1,228 @@
+# =============================================================================
+#  Klima-Display – ESPHome firmware
+#  Board: Guition ESP32-4848S040C (ESP32-S3, 4" 480x480 ST7701S, GT911 touch)
+#
+#  Controls a Mitsubishi Heavy Industries air conditioner with the WF-RAC Wi-Fi
+#  module (Smart M-Air app) directly over the Wi-Fi: no Home Assistant, no cloud.
+#  Looks like the MHI RC-ES1 wired remote. Wi-Fi and the unit are entered on the
+#  display: nothing about the place is in the firmware, one build fits every display.
+#  Copy klima.local.yaml.example and secrets.yaml.example, then:
+#  esphome run klima.local.yaml
+# =============================================================================
+
+substitutions:
+  name: klima-display
+  friendly_name: Klima Display
+  timezone: Europe/Berlin
+  flip_180: "false"           # "true": everything turned by 180° (USB-C on the left)
+  brightness: "90"            # backlight in % …
+  brightness_idle: "35"       # … and after idle_after without a touch
+  idle_after: 2min
+  night_from: "22"            # dark from 22:00 …
+  night_to: "6"               # … until 06:00; a touch wakes it. Same hour twice: never
+
+packages:
+  ui: !include ui/ui.yaml
+  setup: !include ui/setup.yaml
+
+external_components:
+  - source: { type: local, path: components }
+
+mhi_aircon:
+  id: ac
+  timezone: ${timezone}       # told to the unit when the display registers
+  # poll_interval: 10s        # how often the state is read
+
+esphome:
+  name: ${name}
+  friendly_name: ${friendly_name}
+  includes:
+    - ui/ui.h
+    - ui/setup.h
+  on_boot:
+    - priority: -100
+      then:
+        - script.execute: build_setup
+        - script.execute: screen_awake
+  platformio_options:
+    board_build.flash_mode: dio
+
+esp32:
+  board: esp32-s3-devkitc-1
+  variant: esp32s3
+  flash_size: 16MB
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      CONFIG_ESP32S3_DEFAULT_CPU_FREQ_240: y
+      CONFIG_ESP32S3_DATA_CACHE_64KB: y
+      CONFIG_ESP32S3_DATA_CACHE_LINE_64B: y
+      CONFIG_SPIRAM_FETCH_INSTRUCTIONS: y
+      CONFIG_SPIRAM_RODATA: y
+
+psram:
+  mode: octal
+  speed: 80MHz
+
+logger:
+  level: INFO
+  hardware_uart: UART0   # GPIO19/20 are used by touch + display, not USB-JTAG
+
+ota:
+  - platform: esphome
+    password: !secret ota_password
+
+# No ssid here: the network is chosen on the display (wifi_setup) and stored by
+# ESPHome. With an ssid in the configuration every changed firmware would forget
+# it. No fallback access point on purpose: an open one would let anybody nearby
+# switch the air conditioner.
+wifi:
+  reboot_timeout: 0s
+
+mdns:                     # finds the WF-RAC modules (_beaver._tcp)
+
+wifi_setup:
+  id: wlan
+
+# ESPHome demands one of its own ways to set up a Wi-Fi without ssid. This one
+# only works over the USB cable (https://web.esphome.io).
+improv_serial:
+
+time:
+  - platform: sntp
+    id: clock_time
+    timezone: ${timezone}
+
+# ---------------------------------------------------------------- hardware --
+# Same as kids-control-display and ha-garage-charger – keep them in sync.
+output:
+  - platform: ledc
+    pin: GPIO38
+    id: backlight_pwm
+    frequency: 20000Hz
+
+light:
+  - platform: monochromatic
+    id: backlight
+    name: Backlight
+    output: backlight_pwm
+    restore_mode: ALWAYS_ON
+    default_transition_length: 300ms
+    on_turn_on:
+      - lvgl.resume:
+      - lvgl.widget.redraw:
+    on_turn_off:
+      - lvgl.pause:
+
+i2c:
+  sda: GPIO19
+  scl: GPIO45
+  frequency: 400kHz
+
+spi:
+  mosi_pin: GPIO47
+  clk_pin: GPIO48
+
+display:
+  - platform: st7701s
+    id: lcd
+    auto_clear_enabled: false
+    update_interval: never
+    spi_mode: MODE3
+    color_order: RGB
+    invert_colors: false   # true inverts every colour on this panel
+    transform:
+      mirror_x: ${flip_180}
+      mirror_y: ${flip_180}
+    dimensions:
+      width: 480
+      height: 480
+    cs_pin: GPIO39
+    de_pin: GPIO18
+    hsync_pin: GPIO16
+    vsync_pin: GPIO17
+    pclk_pin: GPIO21
+    pclk_frequency: 12MHz
+    pclk_inverted: false
+    hsync_pulse_width: 8
+    hsync_front_porch: 10
+    hsync_back_porch: 20
+    vsync_pulse_width: 8
+    vsync_front_porch: 10
+    vsync_back_porch: 10
+    init_sequence:
+      - 1
+      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x10]
+      - [0xCD, 0x00]
+    data_pins:
+      red: [GPIO11, GPIO12, GPIO13, GPIO14, GPIO0]
+      green: [GPIO8, GPIO20, GPIO3, GPIO46, GPIO9, GPIO10]
+      blue: [GPIO4, GPIO5, GPIO6, GPIO7, GPIO15]
+
+touchscreen:
+  - platform: gt911
+    id: touch
+    display: lcd
+    transform:
+      mirror_x: ${flip_180}
+      mirror_y: ${flip_180}
+      swap_xy: false
+    # The GT911 reports 1024x600 although the raw values are already 0–480.
+    calibration:
+      x_min: 0
+      x_max: 480
+      y_min: 0
+      y_max: 480
+    on_release:
+      # A touch on a dark screen only wakes it (LVGL is paused, no button reacts).
+      - script.execute: screen_awake
+
+lvgl:
+  touchscreens: [touch]
+
+# --------------------------------------------------------------- backlight --
+script:
+  - id: screen_awake
+    then:
+      - if:
+          condition:
+            lambda: return !id(backlight).remote_values.is_on() || id(backlight).remote_values.get_brightness() < ${brightness} / 100.0f - 0.01f;
+          then:
+            - light.turn_on:
+                id: backlight
+                brightness: ${brightness}%
+
+interval:
+  # After a while without a touch: back to the overview, dimmed, at night dark.
+  - interval: 5s
+    then:
+      - if:
+          condition:
+            - lvgl.is_idle:
+                timeout: ${idle_after}
+            - light.is_on: backlight
+          then:
+            - if:
+                condition:
+                  # During the setup somebody may be looking for the key: 10 minutes.
+                  lambda: return !id(on_main_page) && (!ui::setup.is_open() || (ui::setup.complete() && lv_display_get_inactive_time(nullptr) > 600000));
+                then:
+                  - script.execute: show_main_page
+            - if:
+                condition:
+                  lambda: |-
+                    const auto now = id(clock_time).now();
+                    const int from = ${night_from}, to = ${night_to};
+                    if (!now.is_valid() || from == to) return false;
+                    return from < to ? now.hour >= from && now.hour < to : now.hour >= from || now.hour < to;
+                then:
+                  - light.turn_off: backlight
+                else:
+                  - if:
+                      condition:
+                        lambda: return id(backlight).remote_values.get_brightness() > ${brightness_idle} / 100.0f + 0.01f;
+                      then:
+                        - light.turn_on:
+                            id: backlight
+                            brightness: ${brightness_idle}%
+                            transition_length: 2s

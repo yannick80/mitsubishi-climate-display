@@ -1,0 +1,113 @@
+# Klima-Display
+
+ESPHome firmware for the Guition ESP32-4848S040C (ESP32-S3, 4", 480×480, touch) that controls a
+Mitsubishi Heavy Industries air conditioner with the **WF-RAC** Wi-Fi module (app *Smart M-Air*).
+The display talks to the module **directly over your Wi-Fi** (HTTPS, port 51443): no Home
+Assistant, no cloud. Its look follows the MHI RC-ES1 wired remote.
+
+Only for Mitsubishi **Heavy Industries** units with a WF-RAC module, not for Mitsubishi
+**Electric** units (MELCloud, CN105).
+
+The display's texts are in German.
+
+| Heating | Cooling, 3D Auto | Off | Fault |
+|---|---|---|---|
+| ![](docs/preview-heating.png) | ![](docs/preview-cooling.png) | ![](docs/preview-off.png) | ![](docs/preview-fault.png) |
+
+| Menu | Menu (3D Auto) | Setup | Choosing the unit |
+|---|---|---|---|
+| ![](docs/preview-menu.png) | ![](docs/preview-menu-cooling.png) | ![](docs/preview-setup-start.png) | ![](docs/preview-setup-unit.png) |
+
+(Preview images with made-up values.)
+
+- **Main page** like the RC-ES1: clock, mode, large room temperature, setpoint, fan speed.
+  Five keys at the bottom: **fan** (auto → 1 → 2 → 3 → 4), **▼ / ▲** setpoint in 0.5 °C steps
+  (18–30 °C), **on/off**, **menu**. Top right: Wi-Fi, compressor running, defrost, outdoor
+  temperature.
+- **Menu** with everything the app offers: on/off, mode (auto, cool, heat, fan, dry), fan
+  speed, vertical vane (swing, 4 positions), horizontal vane (swing, 7 positions), 3D AUTO;
+  plus indoor and outdoor temperature, compressor, energy of the current run, fault code.
+- Several taps within one second go out as **one** command. Changed values are shown in yellow
+  until the air conditioner confirms them.
+
+Setting a vane by hand ends 3D AUTO, as on the remote.
+
+## Setup
+
+Wi-Fi and the air conditioner are entered **on the display**; one build fits every display.
+The setup opens by itself on first start, later via *Menü → Einrichtung*.
+
+1. Tap **WLAN**, choose the network (2.4 GHz), enter the password.
+2. Tap **Klimaanlage**: the display lists the WF-RAC modules on the network (mDNS). The app shows
+   the end of the module id (e.g. "-e4-f5"). If it does not appear: "IP-Adresse eingeben …".
+
+New settings only take effect once the air conditioner answers with them; otherwise the old ones
+stay. If the module later gets another address, the display finds it again by its id.
+
+One display per air conditioner. On its first command the display registers at the module (as
+the app does, `updateAccountInfo`); the module has **four account slots** (firmware up to
+025/200). When all are taken the display says so ("alle vier Anmeldeplätze belegt"); reading
+still works. Newer module firmware (033/222) has no slots; the display detects that by itself.
+
+## Alongside Home Assistant and the app
+
+The [Mitsubishi-WF-RAC-Integration](https://github.com/blues-sechseck/Mitsubishi-WF-RAC-Integration)
+for Home Assistant can keep running. Good to know:
+
+- The module handles one request at a time. The display reads every 10 s (reads take no lock);
+  Home Assistant usually once a minute.
+- **Write lock:** whoever sends a command locks out everyone else for 60 s. If Home Assistant or
+  the app has just sent one, the display shows "Gesperrt, gleich neuer Versuch" and sends its
+  command again as soon as the lock ends. The other way round, Home Assistant has to wait up to
+  60 s after a command from the display (the integration retries by itself).
+- The module restarts about once an hour (gone for ~7 s). A single miss is not shown.
+
+## Flashing
+
+1. Copy `secrets.yaml.example` to `secrets.yaml` and choose an OTA password.
+2. Copy `klima.local.yaml.example` to `klima.local.yaml`. Options are listed at the top of
+   `klima-display.yaml` (rotation, brightness, night hours).
+3. The first time over USB: `esphome run klima.local.yaml`; after that over Wi-Fi.
+
+**Security:** built `.bin` files contain the OTA password but no Wi-Fi credentials. The Wi-Fi
+password is stored unencrypted in the display's flash; erase it before giving a display away:
+`esptool --port <port> erase-flash`. The module's certificate is self-signed and is not verified
+(this module allows nothing else).
+
+## Status
+
+Tested on one display with a module on firmware WF-RAC-HTTPS 025/200 (account format V1):
+reading, registering and commands. The V2 account format of newer module firmware is only tested
+against the simulation in `tests/`.
+
+## Layout and tests
+
+| Path | Contents |
+|---|---|
+| `components/mhi_aircon/` | `protocol` (state block, CRC, JSON, account format), `tables` (the app's temperature tables), `client` (own task: reading, commands, registration, write lock): plain C++. `transport_esp` (esp_http_client, mDNS) or `transport_posix` (desktop, HTTP only); `mhi_aircon` ties it to ESPHome |
+| `components/wifi_setup/` | Wi-Fi scan and trial connection |
+| `ui/` | User interface (LVGL), the same on the device and in the preview; `setup.*` is the setup |
+| `klima-display.yaml` | Hardware, Wi-Fi, brightness |
+
+```bash
+sh tests/run.sh
+```
+
+```bash
+sh tests/run-ui.sh
+```
+
+`run.sh`: unit tests against answers captured from real modules, then the client against the
+simulation `tests/fake_aircon.py` (account V1/V2, write lock, full slots, no device).
+`run-ui.sh`: the real user interface on the desktop against the simulation (setup by IP, keys,
+menu). `sh docs/render-preview.sh` renders the preview images.
+
+## Credits and license
+
+The protocol follows [pywfrac](https://github.com/blues-sechseck/pywfrac) and
+`docs/wf-rac-module-reference.md` of the
+[Mitsubishi-WF-RAC-Integration](https://github.com/blues-sechseck/Mitsubishi-WF-RAC-Integration)
+(both by jeatheak and blues-sechseck, MIT License). `protocol.cpp` and `tables.cpp` are ported
+from pywfrac.
+
+MIT License, see [LICENSE](LICENSE). Not affiliated with Mitsubishi Heavy Industries.

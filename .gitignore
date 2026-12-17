@@ -1,0 +1,6 @@
+secrets.yaml
+*.local.yaml
+.esphome/
+docs/.esphome/
+tests/.esphome/
+__pycache__/

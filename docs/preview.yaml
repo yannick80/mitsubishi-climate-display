@@ -1,0 +1,84 @@
+# Desktop build of the real user interface with made-up data: saves each page
+# as BMP and exits. See docs/render-preview.sh. No network, no air conditioner.
+esphome:
+  name: klima-preview
+  includes:
+    - ../ui/ui.h
+    - ../ui/setup.h
+    - demo.h
+  on_boot:
+    priority: -100
+    then:
+      - delay: 1s
+      - script.execute: build_setup        # opens the setup: nothing is stored
+      - delay: 500ms
+      - lambda: id(lcd).take_snapshot("setup-start.bmp");
+      - lambda: |-
+          id(ac).demo_found({{"a0b1c2d3e4f5", "192.168.1.50"}, {"a0b1c2d3e4f6", "192.168.1.51"}});
+          ui::setup.go(ui::Setup::UNIT_LIST);
+      - delay: 1s
+      - lambda: id(lcd).take_snapshot("setup-unit.bmp");
+      - lambda: ui::setup.manual();
+      - delay: 1s
+      - lambda: id(lcd).take_snapshot("setup-address.bmp");
+      - lambda: id(ac).demo(demo::base());
+      - script.execute: show_main_page
+      - delay: 1s
+      - lambda: id(lcd).take_snapshot("off.bmp");
+      - lambda: id(ac).demo(demo::heating());
+      - script.execute: update_ui
+      - delay: 1s
+      - lambda: id(lcd).take_snapshot("heating.bmp");
+      - lambda: |-
+          id(ac).demo(demo::cooling());
+          id(update_ui).execute();
+      - delay: 1s
+      - lambda: id(lcd).take_snapshot("cooling.bmp");
+      - lambda: |-
+          id(ac).demo(demo::fault());
+          id(update_ui).execute();
+      - delay: 1s
+      - lambda: id(lcd).take_snapshot("fault.bmp");
+      - lambda: id(ac).demo(demo::heating());
+      - script.execute: show_menu_page
+      - delay: 1s
+      - lambda: id(lcd).take_snapshot("menu.bmp");
+      - lambda: id(ac).demo(demo::cooling());
+      - script.execute: update_ui
+      - delay: 1s
+      - lambda: |-
+          id(lcd).take_snapshot("menu-cooling.bmp");
+          exit(0);
+
+host:
+
+logger:
+  level: INFO
+
+external_components:
+  - source: { type: local, path: ../components }
+
+packages:
+  ui: !include ../ui/ui.yaml
+  setup: !include ../ui/setup.yaml
+
+wifi_setup:                  # without wifi: simulated
+  id: wlan
+
+mhi_aircon:
+  id: ac
+
+time:
+  - platform: host
+    id: clock_time
+    timezone: Europe/Berlin
+
+display:
+  - platform: sdl
+    id: lcd
+    headless: true
+    auto_clear_enabled: false
+    update_interval: never
+    dimensions:
+      width: 480
+      height: 480

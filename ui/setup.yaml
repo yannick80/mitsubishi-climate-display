@@ -1,0 +1,269 @@
+# =============================================================================
+#  Setup on the display: Wi-Fi and air conditioner. One page with four parts (start,
+#  list, input with keyboard, result); the logic is in ui/setup.h.
+#  Needs from outside: the components `ac` and `wlan`, ui/ui.yaml.
+# =============================================================================
+
+font:
+  - file: { type: gfonts, family: Nunito, weight: 600 }
+    id: f_key
+    size: 22
+    bpp: 4
+    glyphsets: [GF_Latin_Core]
+    extras:
+      - file:
+          type: web
+          url: https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/fonts/materialdesignicons-webfont.ttf
+        glyphs:
+          - "\U000F0636"   # apple-keyboard-shift
+          - "\U000F0B5C"   # backspace-outline
+  - file: &mdi
+      type: web
+      url: https://cdn.jsdelivr.net/npm/@mdi/font@7.4.47/fonts/materialdesignicons-webfont.ttf
+    id: f_icon_setup
+    size: 28
+    bpp: 4
+    glyphs:
+      - "\U000F0142"   # chevron-right
+      - "\U000F091F"   # wifi-strength-1 … 4
+      - "\U000F0922"
+      - "\U000F0925"
+      - "\U000F0928"
+      - "\U000F0921"   # wifi-strength-1-lock … 4
+      - "\U000F0924"
+      - "\U000F0927"
+      - "\U000F092A"
+      - "\U000F001B"   # air-conditioner
+  - file: *mdi
+    id: f_icon_result
+    size: 72
+    bpp: 4
+    glyphs:
+      - "\U000F051F"   # timer-sand
+      - "\U000F05E0"   # check-circle
+      - "\U000F0028"   # alert-circle
+
+interval:
+  - interval: 300ms
+    then:
+      - lambda: ui::setup.tick();
+
+script:
+  - id: build_setup         # once, after LVGL is up
+    then:
+      - lambda: |-
+          auto &s = ui::setup;
+          s.wifi = id(wlan);
+          s.ac = id(ac);
+          s.title = id(su_title);
+          s.home = id(su_home);
+          s.home_wifi = id(su_home_wifi);
+          s.home_unit = id(su_home_unit);
+          s.list = id(su_list);
+          s.rows = id(su_rows);
+          s.list_hint = id(su_list_hint);
+          s.list_manual = id(su_manual_text);
+          s.input = id(su_input);
+          s.input_hint = id(su_input_hint);
+          s.input_note = id(su_input_note);
+          s.area = id(su_area);
+          s.keys = id(su_keys)->obj;
+          s.result = id(su_result);
+          s.result_icon = id(su_result_icon);
+          s.result_title = id(su_result_title);
+          s.result_text = id(su_result_text);
+          s.result_button = id(su_result_button_text);
+          s.icons = id(f_icon_setup)->get_lv_font();
+          s.normal = id(f_text)->get_lv_font();
+          s.small = id(f_tiny)->get_lv_font();
+          s.leave = []() { id(show_main_page).execute(); };
+          s.create();
+          // First start: nothing else to do.
+          if (!s.complete()) id(show_setup_page).execute();
+
+  - id: show_setup_page
+    then:
+      - globals.set: { id: on_main_page, value: "false" }
+      - lambda: ui::setup.open();
+      - lvgl.page.show: setup_page
+
+lvgl:
+  pages:
+    - id: setup_page
+      bg_color: 0x0E0E10
+      pad_all: 0
+      scrollable: false
+      widgets:
+        - button:
+            x: 8
+            y: 4
+            width: 56
+            height: 44
+            styles: pick
+            on_click:
+              - lambda: ui::setup.back();
+            widgets:
+              - label: { text: "\U000F004D", text_font: f_icon, align: CENTER }
+        - label: { id: su_title, text: "Einrichtung", text_font: f_title, x: 78, y: 11 }
+
+        # ---- start: what is set up
+        - obj:
+            id: su_home
+            x: 0
+            y: 56
+            width: 480
+            height: 424
+            styles: plain
+            scrollable: false
+            widgets:
+              - button:
+                  x: 12
+                  y: 8
+                  width: 456
+                  height: 92
+                  styles: pick
+                  on_click:
+                    - lambda: ui::setup.go(ui::Setup::WIFI_LIST);
+                  widgets:
+                    - label: { text: "\U000F0928", text_font: f_icon_setup, text_color: 0x9A9AA0, align: LEFT_MID, x: 18 }
+                    - label: { text: "WLAN", text_font: f_title, align: TOP_LEFT, x: 66, y: 16 }
+                    - label: { id: su_home_wifi, text: "", text_font: f_small, align: TOP_LEFT, x: 66, y: 52, width: 340, height: 22, long_mode: DOT }
+                    - label: { text: "\U000F0142", text_font: f_icon_setup, text_color: 0x9A9AA0, align: RIGHT_MID, x: -12 }
+              - button:
+                  x: 12
+                  y: 112
+                  width: 456
+                  height: 92
+                  styles: pick
+                  on_click:
+                    - lambda: ui::setup.go(ui::Setup::UNIT_LIST);
+                  widgets:
+                    - label: { text: "\U000F001B", text_font: f_icon_setup, text_color: 0x9A9AA0, align: LEFT_MID, x: 18 }
+                    - label: { text: "Klimaanlage", text_font: f_title, align: TOP_LEFT, x: 66, y: 16 }
+                    - label: { id: su_home_unit, text: "", text_font: f_small, align: TOP_LEFT, x: 66, y: 52, width: 340, height: 22, long_mode: DOT }
+                    - label: { text: "\U000F0142", text_font: f_icon_setup, text_color: 0x9A9AA0, align: RIGHT_MID, x: -12 }
+              - label:
+                  text: "Du brauchst das WLAN-Passwort. Die Klimaanlage (WLAN-Modul WF-RAC) sucht das Display im WLAN; findet es sie nicht, gibst du ihre IP-Adresse ein.\n\nNeue Angaben gelten erst, wenn die Verbindung damit klappt."
+                  text_font: f_small
+                  text_color: 0x9A9AA0
+                  x: 16
+                  y: 224
+                  width: 448
+
+        # ---- networks or devices
+        - obj:
+            id: su_list
+            x: 0
+            y: 56
+            width: 480
+            height: 424
+            styles: plain
+            scrollable: false
+            hidden: true
+            widgets:
+              - label: { id: su_list_hint, text: "", text_font: f_small, text_color: 0x9A9AA0, x: 16, y: 4 }
+              - obj:
+                  id: su_rows
+                  x: 12
+                  y: 32
+                  width: 456
+                  height: 326
+                  styles: plain
+                  scroll_dir: VER
+              - button:
+                  x: 12
+                  y: 368
+                  width: 456
+                  height: 46
+                  styles: pick
+                  bg_color: 0x44444A
+                  on_click:
+                    - lambda: ui::setup.manual();
+                  widgets:
+                    - label: { id: su_manual_text, text: "", text_font: f_small, align: CENTER }
+
+        # ---- input
+        - obj:
+            id: su_input
+            x: 0
+            y: 56
+            width: 480
+            height: 424
+            styles: plain
+            scrollable: false
+            hidden: true
+            widgets:
+              - label: { id: su_input_hint, text: "", text_font: f_small, text_color: 0x9A9AA0, x: 16, y: 0, width: 448, height: 22, long_mode: DOT }
+              - textarea:
+                  id: su_area
+                  x: 12
+                  y: 26
+                  width: 456
+                  height: 50
+                  one_line: true
+                  max_length: 64
+                  text_font: f_key
+                  text_color: 0xECECEC
+                  bg_color: 0x2A2A2D
+                  border_width: 0
+                  radius: 12
+                  pad_top: 10
+                  pad_left: 14
+                  pad_right: 14
+                  scrollbar_mode: "OFF"
+                  cursor:
+                    border_color: 0xECECEC
+                    focused:
+                      border_color: 0xECECEC
+              - label: { id: su_input_note, text: "", text_font: f_small, text_color: 0x9A9AA0, x: 16, y: 82 }
+              - buttonmatrix:
+                  id: su_keys
+                  x: 0
+                  y: 110
+                  width: 480
+                  height: 314
+                  bg_opa: TRANSP
+                  border_width: 0
+                  pad_all: 4
+                  pad_row: 6
+                  pad_column: 5
+                  text_font: f_key
+                  items:
+                    bg_color: 0x2A2A2D
+                    text_color: 0xECECEC
+                    radius: 8
+                    border_width: 0
+                    shadow_width: 0
+                    pressed:
+                      bg_color: 0x6A6A72
+                    checked:
+                      bg_color: 0x42A5F5
+                  rows:             # the keys come from ui/setup.h
+                    - buttons:
+                        - text: "OK"
+
+        # ---- result
+        - obj:
+            id: su_result
+            x: 0
+            y: 56
+            width: 480
+            height: 424
+            styles: plain
+            scrollable: false
+            hidden: true
+            widgets:
+              - label: { id: su_result_icon, text: "", text_font: f_icon_result, align: TOP_MID, y: 60 }
+              - label: { id: su_result_title, text: "", text_font: f_title, align: TOP_MID, y: 156 }
+              - label: { id: su_result_text, text: "", text_color: 0x9A9AA0, align: TOP_MID, y: 196, width: 440, text_align: CENTER }
+              - button:
+                  align: BOTTOM_MID
+                  y: -40
+                  width: 240
+                  height: 60
+                  styles: pick
+                  bg_color: 0x44444A
+                  on_click:
+                    - lambda: ui::setup.result_action();
+                  widgets:
+                    - label: { id: su_result_button_text, text: "", align: CENTER }

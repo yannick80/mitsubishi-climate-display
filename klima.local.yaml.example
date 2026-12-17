@@ -1,0 +1,6 @@
+# Copy to klima.local.yaml and adapt; then: esphome run klima.local.yaml
+packages:
+  base: !include klima-display.yaml
+
+substitutions:
+  flip_180: "false"
