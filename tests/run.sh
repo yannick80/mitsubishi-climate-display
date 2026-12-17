@@ -22,7 +22,7 @@ run() {  # name, device mode, seconds, set, expected text …
     pid=$!
   fi
   sleep 1
-  AC_HOST=127.0.0.1 AC_PORT=16443 AC_SECONDS=$seconds AC_SET=$set "$OUT/livecheck" > "$OUT/client.log" 2>&1 || true
+  AC_HOST=127.0.0.1 AC_PORT=16443 AC_SECONDS=$seconds AC_SET=$set AC_SET2=${SET2:-} "$OUT/livecheck" > "$OUT/client.log" 2>&1 || true
   [ -z "$pid" ] || { kill $pid 2>/dev/null; wait $pid 2>/dev/null || true; }
   cat "$OUT/device.log" >> "$OUT/client.log"
   for want in "$@"; do
@@ -40,5 +40,8 @@ run "3d auto"      ""     4 "3d=1"                      "command #1 ok" "3D=1"
 run "v2 firmware"  v2     4 "setpoint=25"               "registered V2" "command #1 ok" "Soll=25.0"
 run "write lock"   locked 10 "setpoint=24"              "command refused: write lock" "neuer Versuch" "command #1 ok" "Soll=24.0"
 run "slots full"   full   4 "setpoint=24"               "register refused: full" "Anmeldeplätze belegt" "Soll=23.0"
+SET2=setpoint=26 run "firmware update" update 10 "setpoint=24" \
+                                                        "registered V1" "command #1 ok" "firmware updated to 033/222" \
+                                                        "Neue Firmware der Klimaanlage: 033/222" "registered V2" "command #2 ok" "Soll=26.0"
 run "nobody there" none   2 ""                          "no state online=0"
 exit $fails

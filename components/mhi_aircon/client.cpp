@@ -115,7 +115,10 @@ void Client::run_() {
       id = this->snap_.id;
     }
     const long long now = this->now_();
-    if (id != this->registered_for_) this->registered_ = false;
+    if (id != this->registered_for_) {  // another unit: its own format and account
+      this->registered_ = false;
+      this->account_ = -1;
+    }
     const bool time_ok = !this->unix_time || this->unix_time() > 0;
     const bool gap_ok = now - this->last_request_ >= (long long) this->gap_ms;
 
@@ -249,6 +252,14 @@ void Client::poll_(const Target &t) {
   this->snap_.error.clear();
   this->snap_.scheme = this->scheme_;
   this->snap_.firm_type = s.firm_type;
+  if ((!this->snap_.wireless.empty() && s.wireless != this->snap_.wireless) ||
+      (!this->snap_.mcu.empty() && s.mcu != this->snap_.mcu)) {
+    // New module firmware: the account format may have changed (V1 -> V2), so pick it
+    // again by the rule and register once more before the next command.
+    this->say_(false, "Neue Firmware der Klimaanlage: " + s.wireless + "/" + s.mcu);
+    this->account_ = -1;
+    this->registered_ = false;
+  }
   this->snap_.wireless = s.wireless;
   this->snap_.mcu = s.mcu;
   this->snap_.accounts = s.accounts;
