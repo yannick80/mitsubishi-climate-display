@@ -36,11 +36,18 @@ int main() {
   c.set_target(t);
   c.start();
   const int seconds = atoi(env("AC_SECONDS", "4"));
-  const std::string set = env("AC_SET", "");
+  std::string set = env("AC_SET", "");
+  std::string set2 = env("AC_SET2", "");  // a second command, 3 s after the first is done
+  int second_at = -1;
   uint32_t sent = 0;
   for (int i = 0; i < seconds * 4; i++) {
     std::this_thread::sleep_for(std::chrono::milliseconds(250));
     const auto s = c.snapshot();
+    if (i == second_at) {
+      set = set2;
+      set2.clear();
+      sent = 0;
+    }
     if (!set.empty() && !sent && s.has_state) {
       Settings w = s.state.s;
       size_t at = 0;
@@ -66,6 +73,7 @@ int main() {
     if (sent && s.done == sent) {
       printf("command #%u %s%s\n", sent, s.done_ok ? "ok" : "nicht übernommen: ", s.done_error.c_str());
       sent = (uint32_t) -1;
+      if (!set2.empty()) second_at = i + 12;
     }
     if (s.waiting_lock) printf("waiting for the lock\n");
     if (i % 4 == 3 && s.has_state) {

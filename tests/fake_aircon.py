@@ -10,7 +10,8 @@ read from the real unit on 2026-12-16.
 
 MODE: "" normal, "v2" firmware with account management V2 (033/222), "locked"
 another client holds the write lock for 4 s, "full" all four account slots taken,
-"ignore" accepts commands but changes nothing.
+"ignore" accepts commands but changes nothing, "update" starts on 025/200 and gets
+firmware 033/222 (account V2) after its first command.
 """
 
 import base64
@@ -29,6 +30,7 @@ SEGMENTS = [[0x80, 0x20, 0xA2, 0xFF], [0x80, 0x10, 0x81, 0xFF], [0x94, 0x10, 0x0
 ACCOUNTS = ["phone-1", "home-assistant"] + (["a", "b"] if MODE == "full" else [])
 lock = {"writer": "home-assistant" if MODE == "locked" else "", "expires": time.time() + 4 if MODE == "locked" else 0}
 clock = {"t": 0}
+firmware = {"v2": MODE == "v2"}
 
 
 def crc16(data):
@@ -93,7 +95,7 @@ class Handler(BaseHTTPRequestHandler):
         clock["t"] = req["timestamp"]
         out = {k: req[k] for k in ("command", "apiVer", "operatorId", "deviceId", "timestamp")}
         contents = req.get("contents") or {}
-        v2 = MODE == "v2"
+        v2 = firmware["v2"]
         if cmd == "getDeviceInfo":
             out.update(result=0, contents={"airconId": MAC, "macAddress": MAC, "apMode": 0})
             return self.answer(200, out)
@@ -138,6 +140,9 @@ class Handler(BaseHTTPRequestHandler):
                 apply(c)
             lock["writer"], lock["expires"] = req["deviceId"], now + (1 if v2 else 60)
             stat = c
+            if MODE == "update" and not v2:
+                firmware["v2"] = True
+                print("firmware updated to 033/222", flush=True)
         elif cmd != "getAirconStat":
             return self.answer(404, {**out, "result": 2})
         out["result"] = 0
