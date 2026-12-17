@@ -30,6 +30,10 @@ with the `language` substitution before flashing).
 (Preview images with made-up values.)
 
 - **Main page** like the RC-ES1: clock, mode, large room temperature, setpoint, fan speed.
+  While on but the compressor is not running (start delay after switching on, room warm or
+  cool enough) the mode reads e.g. *HEIZEN · LEERLAUF*, while defrosting *· ABTAUEN*.
+  The preheating Home Assistant shows ("Vorheizbetrieb", hot start) is not shown: the module
+  only tells it in answer to a request that locks out Home Assistant and the app for 60 s.
   Five keys at the bottom: **fan** (auto → 1 → 2 → 3 → 4), **▼ / ▲** setpoint in 0.5 °C steps
   (18–30 °C), **on/off**, **menu**. Top right: Wi-Fi, compressor running, defrost, outdoor
   temperature.

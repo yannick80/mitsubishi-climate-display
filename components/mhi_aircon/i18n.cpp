@@ -19,6 +19,8 @@ const Entry ENTRIES[] = {
     {"GETRENNT", "DISCONNECTED"},
     {"AUS", "OFF"},
     {"AUTO", "AUTO"},
+    {" · LEERLAUF", " · IDLE"},
+    {" · ABTAUEN", " · DEFROST"},
     {"KÜHLEN", "COOL"},
     {"HEIZEN", "HEAT"},
     {"LÜFTEN", "FAN"},

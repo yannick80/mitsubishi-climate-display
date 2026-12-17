@@ -151,6 +151,13 @@ script:
                                  : !ok              ? (unit->error().empty() ? "VERBINDE …" : "GETRENNT")
                                  : !w.power         ? "AUS"
                                                     : mi.label);
+          // On, but the compressor is not called for (start delay, room warm/cool enough), or
+          // defrosting: as Home Assistant's "Leerlauf". Not in fan mode, and not while a change
+          // of power or mode is on its way.
+          if (on && w.mode != mhi::Mode::FAN && !changed(w.power != st.s.power || w.mode != st.s.mode)) {
+            if (st.defrost) label += tr(" · ABTAUEN");
+            else if (!st.compressor) label += tr(" · LEERLAUF");
+          }
           text(id(m_mode_text), label);
           color(id(m_mode_text), !ok ? WARN : changed(w.power != st.s.power || w.mode != st.s.mode) ? WANTED
                                  : on ? mi.color : MUTED);

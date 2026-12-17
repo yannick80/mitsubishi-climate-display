@@ -44,7 +44,7 @@ esphome:
             {"command taken", []() { return !id(ac).pending(); }, []() {
                id(update_ui).execute();
                check(label(id(m_set)) == "24,0°C" && text_color(id(m_set)) == ui::TEXT, "confirmed " + label(id(m_set)));
-               check(label(id(m_mode_text)) == "AUTO", "switched on: " + label(id(m_mode_text)));
+               check(label(id(m_mode_text)) == "AUTO · LEERLAUF", "switched on, compressor idle: " + label(id(m_mode_text)));
                check(id(ac).state().s.power && id(ac).state().s.setpoint == 24.0f, "the unit reports it");
                id(show_menu_page).execute();
              }, 15000},
@@ -81,9 +81,9 @@ esphome:
                check(label(id(su_home_unit_title)) == "Air conditioner", "row " + label(id(su_home_unit_title)));
                id(show_main_page).execute();
              }, 3000},
-            {"main page in English", []() { return id(on_main_page); }, []() {
+            {"main page in English", []() { return id(on_main_page) && id(ac).state().compressor; }, []() {
                id(update_ui).execute();
-               check(label(id(m_mode_text)) == "HEAT", "mode " + label(id(m_mode_text)));
+               check(label(id(m_mode_text)) == "HEAT", "compressor running: " + label(id(m_mode_text)));
                check(label(id(m_set)) == "24.0°C", "setpoint " + label(id(m_set)));
                check(label(id(m_dec)) == ".7", "room decimals " + label(id(m_dec)));
                check(label(id(m_outdoor)) == "outside 10.0°", label(id(m_outdoor)));

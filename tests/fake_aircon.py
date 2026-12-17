@@ -31,6 +31,8 @@ ACCOUNTS = ["phone-1", "home-assistant"] + (["a", "b"] if MODE == "full" else []
 lock = {"writer": "home-assistant" if MODE == "locked" else "", "expires": time.time() + 4 if MODE == "locked" else 0}
 clock = {"t": 0}
 firmware = {"v2": MODE == "v2"}
+switched_on = {"at": 0.0}  # the compressor starts 4 s after power on, like the real start delay
+COMPRESSOR_DELAY = 4
 
 
 def crc16(data):
@@ -43,7 +45,17 @@ def crc16(data):
     return crc
 
 
+def compressor():
+    """Bit 0x02 of state[9]: on, not in fan mode (0x0C), after the start delay."""
+    on = STATE[2] & 0x01 and (STATE[2] & 0x3C) != 0x0C
+    if on and time.time() - switched_on["at"] >= COMPRESSOR_DELAY:
+        STATE[9] |= 0x02
+    else:
+        STATE[9] &= ~0x02
+
+
 def blob(command=None):
+    compressor()
     cmd = bytearray(command or bytes(18)) + bytes([1, 255, 255, 255, 255])
     cmd += crc16(cmd).to_bytes(2, "little")
     rx = bytearray(STATE) + bytes([len(SEGMENTS)]) + bytes(b for s in SEGMENTS for b in s)
@@ -55,6 +67,8 @@ def blob(command=None):
 def apply(c):
     s = STATE
     if c[2] & 0x02:
+        if (c[2] & 0x01) and not (s[2] & 0x01):
+            switched_on["at"] = time.time()
         s[2] = (s[2] & ~0x03) | (c[2] & 0x01)
     if c[2] & 0x20:
         s[2] = (s[2] & ~0x1C) | (c[2] & 0x1C)
