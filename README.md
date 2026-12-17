@@ -23,6 +23,10 @@ with the `language` substitution before flashing).
 |---|---|---|---|
 | ![](docs/preview-en-heating.png) | ![](docs/preview-en-menu.png) | ![](docs/preview-en-setup-start.png) | ![](docs/preview-en-setup-display.png) |
 
+| Display: hours | Display: sun |
+|---|---|
+| ![](docs/preview-setup-display.png) | ![](docs/preview-setup-display-sun.png) |
+
 (Preview images with made-up values.)
 
 - **Main page** like the RC-ES1: clock, mode, large room temperature, setpoint, fan speed.
@@ -48,10 +52,15 @@ The setup opens by itself on first start, later via *Menu → Setup*.
 1. Tap **Wi-Fi**, choose the network (2.4 GHz), enter the password.
 2. Tap **Air conditioner**: the display lists the WF-RAC modules on the network (mDNS). The app
    shows the end of the module id (e.g. "-e4-f5"). If it does not appear: "Enter IP address …".
-3. **Display**: night mode hours (from, to) and the brightness by day and at night, as on the
-   kids display. By day the screen stays at the day brightness; at night a touch lights it at the
-   night brightness and it goes dark again after 2 minutes without one. Same hour twice: no
-   night. *Defaults* brings back the values of the build.
+3. **Display** (*Anzeige*), as on the kids display:
+   - **Night mode** by **hours** (from, to; same hour twice: no night) or by the **sun** (sunset
+     to sunrise). At night a touch lights the screen at the night brightness and it goes dark
+     again after 2 minutes without one; by day it stays on.
+   - **Brightness** by day and at night. With a location the level glides with the sun: the day
+     level from 6° above the horizon, the night level from 6° below, in both modes.
+   - **Location** (*Ort*): latitude and longitude for the sun (e.g. long-press the place in
+     Google Maps). Computed on the display, no internet needed. Without one, the hours count.
+   - *Defaults* brings back the values of the build (the location stays).
 4. **Language**: tap to switch between Deutsch and English.
 
 All of it is kept across restarts.
@@ -82,7 +91,7 @@ for Home Assistant can keep running. Good to know:
 
 1. Copy `secrets.yaml.example` to `secrets.yaml` and choose an OTA password.
 2. Copy `klima.local.yaml.example` to `klima.local.yaml`. Options are listed at the top of
-   `klima-display.yaml` (rotation, language, defaults for night hours and brightness).
+   `klima-display.yaml` (rotation, language, defaults for night mode, brightness and location).
 3. The first time over USB: `esphome run klima.local.yaml`; after that over Wi-Fi.
 
 **Security:** built `.bin` files contain the OTA password but no Wi-Fi credentials. The Wi-Fi

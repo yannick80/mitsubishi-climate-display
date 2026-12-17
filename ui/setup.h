@@ -1,6 +1,8 @@
 #pragma once
 // Setup on the display: Wi-Fi and air conditioner, step by step. One page (ui/setup.yaml)
 // whose parts are shown in turn; this is the logic behind it.
+#include <cmath>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -66,7 +68,7 @@ class Keyboard {
                                            "{", "}", "[", "]", "\\", ";", ":", ",", "_", "@", BACK, "\n",
                                            TO_LETTERS, "-", SPACE_EN, ".", OK, nullptr};
     static const char *const DIGITS[] = {"1", "2", "3", "\n", "4", "5", "6", "\n", "7", "8", "9", "\n",
-                                         ".", "0", BACK, "\n", OK, nullptr};
+                                         "-", "0", ".", "\n", BACK, OK, nullptr};
     const bool en = mhi::english();
     const char *const *map = layout_ == NUMBERS ? DIGITS
                              : layout_ == SYMBOLS ? (en ? SIGNS_EN : SIGNS)
@@ -122,7 +124,7 @@ class Keyboard {
 
 class Setup {
  public:
-  enum Step { CLOSED, HOME, WIFI_LIST, WIFI_NAME, WIFI_PASSWORD, WIFI_RESULT, UNIT_LIST, UNIT_IP, UNIT_RESULT, DISPLAY };
+  enum Step { CLOSED, HOME, WIFI_LIST, WIFI_NAME, WIFI_PASSWORD, WIFI_RESULT, UNIT_LIST, UNIT_IP, UNIT_RESULT, DISPLAY, PLACE_LAT, PLACE_LON };
 
   // ---- set once by ui/setup.yaml
   esphome::wifi_setup::WifiSetup *wifi = nullptr;
@@ -140,15 +142,54 @@ class Setup {
   std::function<void()> display_changed;     // the stored values apply now (backlight)
   std::function<void(int)> show_brightness;  // a slider is dragged: this level for now
 
-  /// Night: the hours from..to (from > to spans midnight, from == to: never). No time: day.
+  // ---- the sun: night from sunset to sunrise, brightness glides with it
+  bool *by_sun = nullptr;                    // night by the sun instead of the hours
+  bool def_by_sun = false;
+  float *latitude = nullptr, *longitude = nullptr;  // NAN: no place yet
+  lv_obj_t *mode_hours, *mode_sun, *sun_times, *place_row, *place_title, *place;
+  std::function<float()> sun_elevation;      // degrees above the horizon now; NAN without time
+  std::function<std::string()> sun_times_text;  // next sunset and sunrise, for the page
+  std::function<void()> place_changed;       // hand the place to the sun calculation
+  static constexpr float SUNSET = -0.833f;   // the sun's upper edge on the horizon
+  static constexpr float RAMP = 6.0f;        // day level from +6°, night level from -6°
+
+  bool has_place() const { return latitude && !std::isnan(*latitude) && !std::isnan(*longitude); }
+  float elevation() const { return has_place() && sun_elevation ? sun_elevation() : NAN; }
+  bool night_by_sun() const { return by_sun && *by_sun && has_place(); }
+
+  /// Night: by the sun when chosen and a place is set, else the hours from..to (from > to spans
+  /// midnight, from == to: never). No time: day.
   bool is_night(bool time_valid, int hour) const {
+    if (night_by_sun()) {
+      const float e = elevation();
+      if (!std::isnan(e)) return e < SUNSET;
+    }
     if (!night_from || !time_valid || *night_from == *night_to) return false;
     return *night_from > *night_to ? hour >= *night_from || hour < *night_to : hour >= *night_from && hour < *night_to;
   }
-  /// Backlight 0–1 for the hour
+  /// Backlight 0–1: with a place it glides with the sun between the night level (-6° and
+  /// lower) and the day level (+6° and higher), as on the kids display; else by the night.
   float level(bool time_valid, int hour) const {
     if (!bri_day) return 0.9f;
-    return (is_night(time_valid, hour) ? *bri_night : *bri_day) / 100.0f;
+    const float day = *bri_day / 100.0f, night = *bri_night / 100.0f, e = elevation();
+    if (!std::isnan(e)) {
+      if (e >= RAMP) return day;
+      if (e <= -RAMP) return night;
+      return night + (day - night) * (e + RAMP) / (2 * RAMP);
+    }
+    return is_night(time_valid, hour) ? night : day;
+  }
+  void set_night_by_sun(bool sun) {
+    if (!by_sun) return;
+    *by_sun = sun;
+    sync_display_();
+    changed_();
+  }
+  /// "Ort": latitude, then longitude, on the number keyboard
+  void edit_place() {
+    ask_(PLACE_LAT);
+    if (has_place()) lv_textarea_set_text(area, coordinate_(*latitude).c_str());
+    count_();
   }
   void set_night(bool from, int hour) {
     if (!night_from) return;
@@ -168,6 +209,7 @@ class Setup {
   void defaults() {
     if (!night_from) return;
     *night_from = def_night_from, *night_to = def_night_to, *bri_day = def_bri_day, *bri_night = def_bri_night;
+    if (by_sun) *by_sun = def_by_sun;  // the place stays
     sync_display_();
     changed_();
   }
@@ -212,6 +254,8 @@ class Setup {
         go(HOME);
         return;
       case UNIT_IP: go(UNIT_LIST); return;
+      case PLACE_LAT: go(DISPLAY); return;
+      case PLACE_LON: edit_place(); return;
       case UNIT_RESULT:
         if (ac->trial() == esphome::mhi_aircon::MhiAircon::Trial::FAILED) return retry_();
         go(HOME);
@@ -260,6 +304,22 @@ class Setup {
       ip_ = s;
       ac->try_out(id_, ip_);
       go(UNIT_RESULT);
+    } else if (step_ == PLACE_LAT) {
+      if (s.empty()) {  // no place: night by the hours again
+        *latitude = NAN, *longitude = NAN;
+        return place_done_();
+      }
+      float v;
+      if (!number_(s, v) || v < -90 || v > 90) return complain_(tr("Zwischen −90 und 90"));
+      lat_ = v;
+      ask_(PLACE_LON);
+      if (has_place()) lv_textarea_set_text(area, coordinate_(*longitude).c_str());
+      count_();
+    } else if (step_ == PLACE_LON) {
+      float v;
+      if (!number_(s, v) || v < -180 || v > 180) return complain_(tr("Zwischen −180 und 180"));
+      *latitude = lat_, *longitude = v;
+      place_done_();
     }
   }
 
@@ -281,7 +341,7 @@ class Setup {
     step_ = step;
     hide(home, step != HOME);
     hide(list, step != WIFI_LIST && step != UNIT_LIST);
-    hide(input, step != WIFI_NAME && step != WIFI_PASSWORD && step != UNIT_IP);
+    hide(input, step != WIFI_NAME && step != WIFI_PASSWORD && step != UNIT_IP && step != PLACE_LAT && step != PLACE_LON);
     hide(result, step != WIFI_RESULT && step != UNIT_RESULT);
     hide(display, step != DISPLAY);
     if (step == DISPLAY) sync_display_();
@@ -292,7 +352,7 @@ class Setup {
       if (step == WIFI_LIST) wifi->start_search();
       if (step == UNIT_LIST) ac->start_search();
     }
-    text(title, tr(step == HOME ? "Einrichtung" : step == DISPLAY ? "Anzeige" : step <= WIFI_RESULT ? "WLAN" : "Klimaanlage"));
+    text(title, tr(step == HOME ? "Einrichtung" : step == DISPLAY ? "Anzeige" : step >= PLACE_LAT ? "Ort" : step <= WIFI_RESULT ? "WLAN" : "Klimaanlage"));
     tick();
   }
 
@@ -323,6 +383,22 @@ class Setup {
       text(day_label, tr("Tag"));
       text(night_label, tr("Nacht"));
       text(defaults_text, tr("Standardwerte"));
+      const bool sun = by_sun && *by_sun;
+      text(lv_obj_get_child(mode_hours, 0), tr("Uhrzeit"));
+      text(lv_obj_get_child(mode_sun, 0), tr("Sonne"));
+      background(mode_hours, sun ? 0x2A2A2D : 0x42A5F5);
+      background(mode_sun, sun ? 0x42A5F5 : 0x2A2A2D);
+      color(lv_obj_get_child(mode_hours, 0), sun ? MUTED : 0x0E0E10);
+      color(lv_obj_get_child(mode_sun, 0), sun ? 0x0E0E10 : MUTED);
+      hide(roll_from, sun);
+      hide(roll_to, sun);
+      hide(night_until, sun);
+      hide(sun_times, !sun);
+      if (sun) text(sun_times, !has_place() ? std::string(tr("Erst den Ort eingeben"))
+                               : sun_times_text ? sun_times_text() : std::string());
+      text(place_title, tr("Ort"));
+      text(place, has_place() ? place_text_() : std::string(tr("nicht gesetzt")));
+      color(place, has_place() || !sun ? MUTED : WARN);
     } else if (step_ == WIFI_LIST) {
       show_networks_();
     } else if (step_ == UNIT_LIST) {
@@ -367,6 +443,31 @@ class Setup {
   void changed_() {
     if (display_changed) display_changed();
   }
+  void place_done_() {
+    if (place_changed) place_changed();
+    changed_();
+    go(DISPLAY);
+  }
+  /// "50.11" or "-8.5": the number keyboard writes a point
+  static bool number_(const std::string &s, float &out) {
+    if (s.empty() || s == "-" || s == ".") return false;
+    char *end = nullptr;
+    out = strtof(s.c_str(), &end);
+    return end && *end == 0 && !std::isnan(out);
+  }
+  static std::string coordinate_(float v) {
+    char b[16];
+    snprintf(b, sizeof(b), "%.4f", v);
+    std::string s = b;  // without trailing zeros
+    while (s.size() > 1 && s.back() == '0') s.pop_back();
+    if (s.back() == '.') s.pop_back();
+    return s;
+  }
+  /// "50,11° N · 8,68° O"
+  std::string place_text_() const {
+    return num(std::fabs(*latitude), 2) + "° " + (*latitude >= 0 ? "N" : "S") + " · " + num(std::fabs(*longitude), 2) +
+           "° " + (*longitude >= 0 ? tr("O") : "W");
+  }
   void sync_display_() {
     if (!night_from) return;
     lv_roller_set_selected(roll_from, (uint32_t) *night_from, LV_ANIM_OFF);
@@ -380,6 +481,7 @@ class Setup {
   std::string display_summary_() const {
     if (!night_from) return "";
     const std::string levels = std::to_string(*bri_day) + " % / " + std::to_string(*bri_night) + " %";
+    if (by_sun && *by_sun) return (has_place() ? tr("Nacht nach der Sonne · ") : tr("Sonne, Ort fehlt · ")) + levels;
     if (*night_from == *night_to) return tr("Kein Nachtmodus · ") + levels;
     return tr("Nacht ") + std::to_string(*night_from) + "–" + std::to_string(*night_to) + tr(" Uhr") + " · " + levels;
   }
@@ -412,8 +514,10 @@ class Setup {
     lv_textarea_set_max_length(area, step == WIFI_NAME ? 32 : step == WIFI_PASSWORD ? 63 : 15);
     text(input_hint, step == WIFI_NAME       ? std::string(tr("Name des WLANs (SSID)"))
                      : step == WIFI_PASSWORD ? tr("Passwort für „") + ssid_ + tr("“")
+                     : step == PLACE_LAT     ? std::string(tr("Breitengrad, z. B. 50.11 (Süden mit Minus)"))
+                     : step == PLACE_LON     ? std::string(tr("Längengrad, z. B. 8.68 (Westen mit Minus)"))
                                              : std::string(tr("IP-Adresse der Klimaanlage (WLAN-Modul)")));
-    keyboard_.show(step == UNIT_IP ? Keyboard::NUMBERS : Keyboard::LETTERS);
+    keyboard_.show(step == WIFI_NAME || step == WIFI_PASSWORD ? Keyboard::LETTERS : Keyboard::NUMBERS);
     count_();
   }
 
@@ -421,6 +525,8 @@ class Setup {
     const size_t n = std::string(lv_textarea_get_text(area)).size();
     color(input_note, MUTED);
     text(input_note, step_ == UNIT_IP                             ? std::string(tr("In der App: Gerät → Info, oder im Router"))
+                     : step_ == PLACE_LAT && !n                    ? std::string(tr("Leer lassen: kein Ort"))
+                     : step_ == PLACE_LAT || step_ == PLACE_LON    ? std::string(tr("Google Maps: lange auf den Ort tippen"))
                      : step_ == WIFI_PASSWORD && !from_list_ && !n ? std::string(tr("Leer lassen, wenn es offen ist"))
                      : step_ == WIFI_PASSWORD                      ? std::to_string(n) + tr(" Zeichen")
                                                                    : std::string());
@@ -527,6 +633,7 @@ class Setup {
   bool ready_ = false, open_network_ = false, from_list_ = false;
   Step step_ = CLOSED;
   std::string ssid_, id_, ip_;
+  float lat_ = NAN;
   uint32_t since_ = 0;
   int32_t picked_ = -1;
 };

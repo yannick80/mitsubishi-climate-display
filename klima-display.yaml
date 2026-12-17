@@ -47,6 +47,27 @@ esphome:
         - script.execute: build_setup
         - lambda: |-
             ui::setup.display_changed = []() { id(screen_awake).execute(); };
+            ui::setup.place_changed = []() {
+              id(sun_calc).set_latitude(id(cfg_latitude));
+              id(sun_calc).set_longitude(id(cfg_longitude));
+            };
+            ui::setup.place_changed();
+            ui::setup.sun_elevation = []() -> float {
+              return id(clock_time).now().is_valid() ? (float) id(sun_calc).elevation() : NAN;
+            };
+            ui::setup.sun_times_text = []() -> std::string {  // the next sunset and sunrise
+              const auto now = id(clock_time).now();
+              if (!now.is_valid()) return "–";
+              auto next = [&](bool rise) -> std::string {
+                for (int day = 0; day < 2; day++) {
+                  const auto date = ESPTime::from_epoch_local(now.timestamp + day * 86400);
+                  auto t = rise ? id(sun_calc).sunrise(date, -0.833) : id(sun_calc).sunset(date, -0.833);
+                  if (t.has_value() && t->timestamp > now.timestamp) return t->strftime("%H:%M");
+                }
+                return "–";  // polar day or night
+              };
+              return ui::tr("Untergang ") + next(false) + "\n" + ui::tr("Aufgang ") + next(true);
+            };
             ui::setup.show_brightness = [](int pct) {  // while a slider is dragged
               auto call = id(backlight).turn_on();
               call.set_brightness(pct / 100.0f);
@@ -102,6 +123,14 @@ time:
   - platform: sntp
     id: clock_time
     timezone: ${timezone}
+
+# Sunrise and sunset, computed on the display. The location is entered on it
+# (Einrichtung → Anzeige → Ort) and handed over at boot and on every change.
+sun:
+  id: sun_calc
+  time_id: clock_time
+  latitude: 0°
+  longitude: 0°
 
 # ---------------------------------------------------------------- hardware --
 # Same as kids-control-display and ha-garage-charger – keep them in sync.

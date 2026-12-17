@@ -16,7 +16,17 @@ esphome:
           id(lcd).take_snapshot("setup-start.bmp");
           ui::setup.go(ui::Setup::DISPLAY);
       - delay: 1s
-      - lambda: id(lcd).take_snapshot("setup-display.bmp");
+      - lambda: |-
+          id(lcd).take_snapshot("setup-display.bmp");
+          id(cfg_night_by_sun) = true;
+          id(cfg_latitude) = 50.11f;
+          id(cfg_longitude) = 8.68f;
+          ui::setup.sun_times_text = []() { return ui::tr("Untergang ") + std::string("16:32\n") + ui::tr("Aufgang ") + "08:19"; };
+          ui::setup.go(ui::Setup::DISPLAY);
+      - delay: 1s
+      - lambda: |-
+          id(lcd).take_snapshot("setup-display-sun.bmp");
+          id(cfg_night_by_sun) = false;
       - lambda: |-
           id(ac).demo_found({{"a0b1c2d3e4f5", "192.168.1.50"}, {"a0b1c2d3e4f6", "192.168.1.51"}});
           ui::setup.go(ui::Setup::UNIT_LIST);
