@@ -1,12 +1,14 @@
 #pragma once
 // Setup on the display: Wi-Fi and air conditioner, step by step. One page (ui/setup.yaml)
 // whose parts are shown in turn; this is the logic behind it.
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <string>
 #include <vector>
 
 #include "esphome/components/wifi_setup/wifi_setup.h"
+#include "places.h"
 #include "ui.h"
 #include "esphome/components/mhi_aircon/protocol.h"
 
@@ -124,7 +126,7 @@ class Keyboard {
 
 class Setup {
  public:
-  enum Step { CLOSED, HOME, WIFI_LIST, WIFI_NAME, WIFI_PASSWORD, WIFI_RESULT, UNIT_LIST, UNIT_IP, UNIT_RESULT, DISPLAY, PLACE_LAT, PLACE_LON };
+  enum Step { CLOSED, HOME, WIFI_LIST, WIFI_NAME, WIFI_PASSWORD, WIFI_RESULT, UNIT_LIST, UNIT_IP, UNIT_RESULT, DISPLAY, PLACE_COUNTRY, PLACE_CITY, PLACE_LAT, PLACE_LON };
 
   // ---- set once by ui/setup.yaml
   esphome::wifi_setup::WifiSetup *wifi = nullptr;
@@ -145,7 +147,9 @@ class Setup {
   // ---- the sun: night from sunset to sunrise, brightness glides with it
   bool *by_sun = nullptr;                    // night by the sun instead of the hours
   bool def_by_sun = false;
-  float *latitude = nullptr, *longitude = nullptr;  // NAN: no place yet
+  float *latitude = nullptr, *longitude = nullptr;  // NAN: none chosen, the timezone's city counts
+  uint32_t *place_city = nullptr;            // places::hash of the chosen city, 0: typed coordinates
+  std::string timezone;                      // "Europe/Berlin": its city until one is chosen
   lv_obj_t *mode_hours, *mode_sun, *sun_times, *place_row, *place_title, *place;
   std::function<float()> sun_elevation;      // degrees above the horizon now; NAN without time
   std::function<std::string()> sun_times_text;  // next sunset and sunrise, for the page
@@ -153,7 +157,12 @@ class Setup {
   static constexpr float SUNSET = -0.833f;   // the sun's upper edge on the horizon
   static constexpr float RAMP = 6.0f;        // day level from +6°, night level from -6°
 
-  bool has_place() const { return latitude && !std::isnan(*latitude) && !std::isnan(*longitude); }
+  bool chosen_place() const { return latitude && !std::isnan(*latitude) && !std::isnan(*longitude); }
+  const places::City *timezone_city() const { return places::for_timezone(timezone); }
+  bool has_place() const { return chosen_place() || timezone_city(); }
+  /// The place for the sun: the chosen one, else the city of the timezone; NAN without either.
+  float place_lat() const { return chosen_place() ? *latitude : timezone_city() ? timezone_city()->lat : NAN; }
+  float place_lon() const { return chosen_place() ? *longitude : timezone_city() ? timezone_city()->lon : NAN; }
   float elevation() const { return has_place() && sun_elevation ? sun_elevation() : NAN; }
   bool night_by_sun() const { return by_sun && *by_sun && has_place(); }
 
@@ -185,11 +194,15 @@ class Setup {
     sync_display_();
     changed_();
   }
-  /// "Ort": latitude, then longitude, on the number keyboard
+  /// "Ort": country, then the nearest larger city (the chosen one's country right away)
   void edit_place() {
-    ask_(PLACE_LAT);
-    if (has_place()) lv_textarea_set_text(area, coordinate_(*latitude).c_str());
-    count_();
+    const places::City *c = place_city ? places::by_hash(*place_city) : nullptr;
+    if (!c && !chosen_place()) c = timezone_city();
+    if (c) {
+      country_ = c->country;
+      return go(PLACE_CITY);
+    }
+    go(PLACE_COUNTRY);
   }
   void set_night(bool from, int hour) {
     if (!night_from) return;
@@ -254,8 +267,10 @@ class Setup {
         go(HOME);
         return;
       case UNIT_IP: go(UNIT_LIST); return;
-      case PLACE_LAT: go(DISPLAY); return;
-      case PLACE_LON: edit_place(); return;
+      case PLACE_COUNTRY: go(DISPLAY); return;
+      case PLACE_CITY:
+      case PLACE_LAT: go(PLACE_COUNTRY); return;
+      case PLACE_LON: edit_coordinates_(); return;
       case UNIT_RESULT:
         if (ac->trial() == esphome::mhi_aircon::MhiAircon::Trial::FAILED) return retry_();
         go(HOME);
@@ -284,6 +299,8 @@ class Setup {
       ask_(UNIT_IP);
       lv_textarea_set_text(area, ip_.c_str());  // usually only a digit changes
       count_();
+    } else if (step_ == PLACE_COUNTRY || step_ == PLACE_CITY) {
+      edit_coordinates_();
     }
   }
 
@@ -305,8 +322,9 @@ class Setup {
       ac->try_out(id_, ip_);
       go(UNIT_RESULT);
     } else if (step_ == PLACE_LAT) {
-      if (s.empty()) {  // no place: night by the hours again
+      if (s.empty()) {  // none chosen: the timezone's city again
         *latitude = NAN, *longitude = NAN;
+        if (place_city) *place_city = 0;
         return place_done_();
       }
       float v;
@@ -319,6 +337,7 @@ class Setup {
       float v;
       if (!number_(s, v) || v < -180 || v > 180) return complain_(tr("Zwischen −180 und 180"));
       *latitude = lat_, *longitude = v;
+      if (place_city) *place_city = 0;
       place_done_();
     }
   }
@@ -340,7 +359,7 @@ class Setup {
     if (step == HOME || step == WIFI_LIST || step == UNIT_LIST) clear_input_();
     step_ = step;
     hide(home, step != HOME);
-    hide(list, step != WIFI_LIST && step != UNIT_LIST);
+    hide(list, step != WIFI_LIST && step != UNIT_LIST && step != PLACE_COUNTRY && step != PLACE_CITY);
     hide(input, step != WIFI_NAME && step != WIFI_PASSWORD && step != UNIT_IP && step != PLACE_LAT && step != PLACE_LON);
     hide(result, step != WIFI_RESULT && step != UNIT_RESULT);
     hide(display, step != DISPLAY);
@@ -352,7 +371,8 @@ class Setup {
       if (step == WIFI_LIST) wifi->start_search();
       if (step == UNIT_LIST) ac->start_search();
     }
-    text(title, tr(step == HOME ? "Einrichtung" : step == DISPLAY ? "Anzeige" : step >= PLACE_LAT ? "Ort" : step <= WIFI_RESULT ? "WLAN" : "Klimaanlage"));
+    if (step == PLACE_COUNTRY || step == PLACE_CITY) show_places_();
+    text(title, tr(step == HOME ? "Einrichtung" : step == DISPLAY ? "Anzeige" : step >= PLACE_COUNTRY ? "Ort" : step <= WIFI_RESULT ? "WLAN" : "Klimaanlage"));
     tick();
   }
 
@@ -420,6 +440,16 @@ class Setup {
 
   /// A row of the list was tapped.
   void pick(size_t i) {
+    if (step_ == PLACE_COUNTRY && i < shown_.size()) {
+      country_ = shown_[i];
+      return go(PLACE_CITY);
+    }
+    if (step_ == PLACE_CITY && i < shown_.size()) {
+      const auto &c = places::CITIES[shown_[i]];
+      *latitude = c.lat, *longitude = c.lon;
+      if (place_city) *place_city = places::hash(c.name);
+      return place_done_();
+    }
     if (step_ == WIFI_LIST && i < wifi->networks().size()) {
       const auto n = wifi->networks()[i];
       ssid_ = n.ssid;
@@ -464,9 +494,61 @@ class Setup {
     return s;
   }
   /// "50,11° N · 8,68° O"
+  static std::string coordinates_(float lat, float lon) {
+    return num(std::fabs(lat), 2) + "° " + (lat >= 0 ? "N" : "S") + " · " + num(std::fabs(lon), 2) + "° " +
+           (lon >= 0 ? tr("O") : "W");
+  }
+  /// "Frankfurt am Main", "Berlin (Zeitzone)" or the typed coordinates
   std::string place_text_() const {
-    return num(std::fabs(*latitude), 2) + "° " + (*latitude >= 0 ? "N" : "S") + " · " + num(std::fabs(*longitude), 2) +
-           "° " + (*longitude >= 0 ? tr("O") : "W");
+    if (chosen_place()) {
+      const places::City *c = place_city ? places::by_hash(*place_city) : nullptr;
+      return c ? std::string(c->name) : coordinates_(*latitude, *longitude);
+    }
+    if (const places::City *c = timezone_city()) return c->name + std::string(tr(" (Zeitzone)"));
+    return tr("nicht gesetzt");
+  }
+  void edit_coordinates_() {
+    ask_(PLACE_LAT);
+    if (chosen_place()) lv_textarea_set_text(area, coordinate_(*latitude).c_str());
+    count_();
+  }
+  /// The country or city list; rows as for networks and modules.
+  void show_places_() {
+    lv_obj_clean(rows);
+    lv_obj_scroll_to_y(rows, 0, LV_ANIM_OFF);
+    shown_.clear();
+    const places::City *current = place_city && *place_city ? places::by_hash(*place_city) : nullptr;
+    if (!current && !chosen_place()) current = timezone_city();
+    uint32_t row = 0, mark = 0;
+    if (step_ == PLACE_COUNTRY) {
+      for (int i = 0; i < places::PINNED; i++) shown_.push_back(i);
+      std::vector<int> rest;
+      for (int i = places::PINNED; i < places::COUNTRY_COUNT; i++) rest.push_back(i);
+      std::sort(rest.begin(), rest.end(), [](int a, int b) {
+        return std::string(tr(places::COUNTRIES[a])) < std::string(tr(places::COUNTRIES[b]));
+      });
+      shown_.insert(shown_.end(), rest.begin(), rest.end());
+      for (int k : shown_) {
+        int n = 0;
+        for (const auto &c : places::CITIES) n += c.country == k;
+        if (current && current->country == k) mark = row;
+        row_(row++, tr(places::COUNTRIES[k]), std::to_string(n) + tr(" Städte"), "\U000F0142");
+      }
+      text(list_hint, tr("Land wählen"));
+    } else {
+      for (int i = 0; i < places::CITY_COUNT; i++) {
+        const auto &c = places::CITIES[i];
+        if (c.country != country_) continue;
+        shown_.push_back(i);
+        const bool here = current == &c;
+        if (here) mark = row;
+        row_(row++, c.name, here ? tr("bisher") : "", "\U000F0142");
+      }
+      text(list_hint, tr("Nächstgelegene größere Stadt"));
+    }
+    text(list_manual, tr("Koordinaten eingeben …"));
+    lv_obj_update_layout(rows);
+    if (mark) lv_obj_scroll_to_view(lv_obj_get_child(rows, (int32_t) mark), LV_ANIM_OFF);
   }
   void sync_display_() {
     if (!night_from) return;
@@ -525,7 +607,7 @@ class Setup {
     const size_t n = std::string(lv_textarea_get_text(area)).size();
     color(input_note, MUTED);
     text(input_note, step_ == UNIT_IP                             ? std::string(tr("In der App: Gerät → Info, oder im Router"))
-                     : step_ == PLACE_LAT && !n                    ? std::string(tr("Leer lassen: kein Ort"))
+                     : step_ == PLACE_LAT && !n                    ? std::string(tr("Leer lassen: Ort der Zeitzone"))
                      : step_ == PLACE_LAT || step_ == PLACE_LON    ? std::string(tr("Google Maps: lange auf den Ort tippen"))
                      : step_ == WIFI_PASSWORD && !from_list_ && !n ? std::string(tr("Leer lassen, wenn es offen ist"))
                      : step_ == WIFI_PASSWORD                      ? std::to_string(n) + tr(" Zeichen")
@@ -586,6 +668,10 @@ class Setup {
     }
     set_row_(row, 0, name);
     set_row_(row, 1, sub);
+    // without a second line the name sits in the middle
+    lv_obj_t *first = lv_obj_get_child(row, 0);
+    if (sub.empty()) lv_obj_align(first, LV_ALIGN_LEFT_MID, 14, 0);
+    else lv_obj_align(first, LV_ALIGN_TOP_LEFT, 14, 6);
     set_row_(row, 2, icon);
   }
   static void set_row_(lv_obj_t *row, int32_t i, const std::string &s) {
@@ -634,6 +720,8 @@ class Setup {
   Step step_ = CLOSED;
   std::string ssid_, id_, ip_;
   float lat_ = NAN;
+  int country_ = places::DE;
+  std::vector<int> shown_;  // what the rows of a place list stand for
   uint32_t since_ = 0;
   int32_t picked_ = -1;
 };

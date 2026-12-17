@@ -4,6 +4,7 @@ esphome:
   name: klima-preview
   includes:
     - ../ui/ui.h
+    - ../ui/places.h
     - ../ui/setup.h
     - demo.h
   on_boot:
@@ -21,11 +22,20 @@ esphome:
           id(cfg_night_by_sun) = true;
           id(cfg_latitude) = 50.11f;
           id(cfg_longitude) = 8.68f;
+          id(cfg_place_city) = ui::places::hash("Frankfurt am Main");
           ui::setup.sun_times_text = []() { return ui::tr("Untergang ") + std::string("16:32\n") + ui::tr("Aufgang ") + "08:19"; };
           ui::setup.go(ui::Setup::DISPLAY);
       - delay: 1s
       - lambda: |-
           id(lcd).take_snapshot("setup-display-sun.bmp");
+          ui::setup.go(ui::Setup::PLACE_COUNTRY);
+      - delay: 1s
+      - lambda: |-
+          id(lcd).take_snapshot("setup-place-country.bmp");
+          ui::setup.edit_place();
+      - delay: 1s
+      - lambda: |-
+          id(lcd).take_snapshot("setup-place-city.bmp");
           id(cfg_night_by_sun) = false;
       - lambda: |-
           id(ac).demo_found({{"a0b1c2d3e4f5", "192.168.1.50"}, {"a0b1c2d3e4f6", "192.168.1.51"}});

@@ -4,6 +4,7 @@ esphome:
   name: klima-ui-test
   includes:
     - ../ui/ui.h
+    - ../ui/places.h
     - ../ui/setup.h
     - ui_test.h
   on_boot:
@@ -135,12 +136,36 @@ esphome:
                static float sun = 20.0f;
                ui::setup.sun_elevation = []() { return sun; };
                ui::setup.sun_times_text = []() { return std::string("Sunset 16:32\nSunrise 08:19"); };
+               auto row_name = [](uint32_t i) { return label(lv_obj_get_child(lv_obj_get_child(id(su_rows), i), 0)); };
+               auto row_sub = [](uint32_t i) { return label(lv_obj_get_child(lv_obj_get_child(id(su_rows), i), 1)); };
                click(id(su_mode_sun));
                ui::setup.tick();
                check(id(cfg_night_by_sun) && lv_obj_is_hidden(id(su_night_from)->obj), "sun mode: rollers hidden");
-               check(label(id(su_sun_times)) == "Enter the location first", "no place: " + label(id(su_sun_times)));
-               check(ui::setup.is_night(true, 23) && !ui::setup.is_night(true, 12), "no place: by the hours");
+               check(label(id(su_place)) == "Berlin (timezone)", "nothing chosen: " + label(id(su_place)));
+               check(label(id(su_sun_times)) == "Sunset 16:32\nSunrise 08:19", "sun times shown");
+               check(std::fabs(ui::setup.place_lat() - 52.52f) < 0.01f, "the sun uses Berlin");
+               // country, then city
                ui::setup.edit_place();
+               check(ui::setup.step() == ui::Setup::PLACE_CITY && label(id(su_list_hint)) == "Nearest larger city",
+                     "opens Berlin's country: " + label(id(su_list_hint)));
+               ui::setup.back();
+               check(ui::setup.step() == ui::Setup::PLACE_COUNTRY && row_name(0) == "Germany" && row_name(1) == "Austria" &&
+                     row_name(2) == "Switzerland", "countries: " + row_name(0) + ", " + row_name(1) + ", " + row_name(2));
+               check(row_name(3) == "Australia", "then sorted by name: " + row_name(3));
+               ui::setup.pick(0);
+               uint32_t frankfurt = 0;
+               for (uint32_t i = 0; i < lv_obj_get_child_count(id(su_rows)); i++)
+                 if (row_name(i) == "Frankfurt am Main") frankfurt = i;
+               check(frankfurt > 0 && row_sub(frankfurt).empty(), "Frankfurt in the list, no coordinates: " + row_sub(frankfurt));
+               ui::setup.pick(frankfurt);
+               ui::setup.tick();
+               check(ui::setup.step() == ui::Setup::DISPLAY && std::fabs(id(cfg_latitude) - 50.11f) < 0.001f &&
+                     id(cfg_place_city) == ui::places::hash("Frankfurt am Main"), "Frankfurt stored");
+               check(label(id(su_place)) == "Frankfurt am Main", "place " + label(id(su_place)));
+               ui::setup.edit_place();
+               check(row_sub(frankfurt).find("current") != std::string::npos, "marked: " + row_sub(frankfurt));
+               // typed coordinates, from the button below the list
+               ui::setup.manual();
                check(ui::setup.step() == ui::Setup::PLACE_LAT, "latitude asked");
                lv_textarea_set_text(id(su_area), "100");
                ui::setup.submit();
@@ -151,10 +176,9 @@ esphome:
                lv_textarea_set_text(id(su_area), "-8.5");
                ui::setup.submit();
                ui::setup.tick();
-               check(ui::setup.step() == ui::Setup::DISPLAY && std::fabs(id(cfg_latitude) - 50.11f) < 0.001f &&
-                     std::fabs(id(cfg_longitude) + 8.5f) < 0.001f, "place stored");
+               check(ui::setup.step() == ui::Setup::DISPLAY && std::fabs(id(cfg_longitude) + 8.5f) < 0.001f &&
+                     id(cfg_place_city) == 0, "coordinates stored");
                check(label(id(su_place)) == "50.11° N · 8.50° W", "place " + label(id(su_place)));
-               check(label(id(su_sun_times)) == "Sunset 16:32\nSunrise 08:19", "sun times shown");
                check(!ui::setup.is_night(true, 23) && std::fabs(ui::setup.level(true, 23) - 0.90f) < 0.001f,
                      "sun at 20°: day, 90 % even at 23 h");
                sun = -10.0f;
@@ -167,12 +191,15 @@ esphome:
                sun = -10.0f;
                check(!id(cfg_night_by_sun) && !ui::setup.is_night(true, 12) &&
                      std::fabs(ui::setup.level(true, 12) - 0.35f) < 0.001f, "hours mode: night by the hours, level by the sun");
+               // nothing chosen again: the timezone's city
                ui::setup.edit_place();
-               check(std::string(lv_textarea_get_text(id(su_area))) == "50.11", "latitude prefilled: " + std::string(lv_textarea_get_text(id(su_area))));
+               check(ui::setup.step() == ui::Setup::PLACE_COUNTRY, "typed coordinates: the country list");
+               ui::setup.manual();
+               check(std::string(lv_textarea_get_text(id(su_area))) == "50.11", "latitude prefilled");
                lv_textarea_set_text(id(su_area), "");
                ui::setup.submit();
                ui::setup.tick();
-               check(std::isnan(id(cfg_latitude)) && label(id(su_place)) == "not set", "place removed");
+               check(std::isnan(id(cfg_latitude)) && label(id(su_place)) == "Berlin (timezone)", "back to the timezone's city");
              }, 3000},
           };
           (void) yes;

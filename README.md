@@ -23,9 +23,9 @@ with the `language` substitution before flashing).
 |---|---|---|---|
 | ![](docs/preview-en-heating.png) | ![](docs/preview-en-menu.png) | ![](docs/preview-en-setup-start.png) | ![](docs/preview-en-setup-display.png) |
 
-| Display: hours | Display: sun |
-|---|---|
-| ![](docs/preview-setup-display.png) | ![](docs/preview-setup-display-sun.png) |
+| Display: hours | Display: sun | Location: country | Location: city |
+|---|---|---|---|
+| ![](docs/preview-setup-display.png) | ![](docs/preview-setup-display-sun.png) | ![](docs/preview-setup-place-country.png) | ![](docs/preview-setup-place-city.png) |
 
 (Preview images with made-up values.)
 
@@ -62,8 +62,10 @@ The setup opens by itself on first start, later via *Menu → Setup*.
      again after 2 minutes without one; by day it stays on.
    - **Brightness** by day and at night. With a location the level glides with the sun: the day
      level from 6° above the horizon, the night level from 6° below, in both modes.
-   - **Location** (*Ort*): latitude and longitude for the sun (e.g. long-press the place in
-     Google Maps). Computed on the display, no internet needed. Without one, the hours count.
+   - **Location** (*Ort*): country, then the nearest larger city - close enough for the sun
+     (50 km off moves sunrise and sunset by 3-4 minutes). Until one is chosen, the city of the
+     timezone counts (Europe/Berlin: Berlin). Exact coordinates can still be typed in below the
+     list. Sunrise and sunset are computed on the display, no internet needed.
    - *Defaults* brings back the values of the build (the location stays).
 4. **Language**: tap to switch between Deutsch and English.
 
