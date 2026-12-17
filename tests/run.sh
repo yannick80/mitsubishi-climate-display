@@ -6,10 +6,11 @@ cd "$(dirname "$0")/.."
 OUT=${OUT:-$(mktemp -d)}
 C=components/mhi_aircon
 CXX=${CXX:-c++}
+python3 tests/check_i18n.py   # every German text has its English
 FLAGS="-std=c++17 -Wall -Wextra -Werror -g -fsanitize=address,undefined"
-$CXX $FLAGS tests/test_core.cpp $C/protocol.cpp $C/tables.cpp -o "$OUT/test_core"
+$CXX $FLAGS tests/test_core.cpp $C/protocol.cpp $C/tables.cpp $C/i18n.cpp -o "$OUT/test_core"
 "$OUT/test_core"
-$CXX $FLAGS tools/livecheck.cpp $C/protocol.cpp $C/tables.cpp $C/client.cpp $C/transport_posix.cpp -o "$OUT/livecheck"
+$CXX $FLAGS tools/livecheck.cpp $C/protocol.cpp $C/tables.cpp $C/i18n.cpp $C/client.cpp $C/transport_posix.cpp -o "$OUT/livecheck"
 
 fails=0
 run() {  # name, device mode, seconds, set, expected text …

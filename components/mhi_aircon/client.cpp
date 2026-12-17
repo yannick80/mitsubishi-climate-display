@@ -1,4 +1,5 @@
 #include "client.h"
+#include "i18n.h"
 
 #include <algorithm>
 #include <chrono>
@@ -131,7 +132,7 @@ void Client::run_() {
     }
     if (!t.host.empty() && !time_ok) {
       std::lock_guard<std::mutex> l(this->mu_);
-      this->snap_.error = "Warte auf die Uhrzeit";
+      this->snap_.error = tr("Warte auf die Uhrzeit");
     } else if (!t.host.empty() && gap_ok) {
       if (pending && now >= p.not_before && has_state) {
         this->command_(t, p);
@@ -147,7 +148,7 @@ void Client::run_() {
         this->next_rediscover_ = now + 120000;
         for (const auto &f : find_modules(this->search_ms)) {
           if (f.id != t.id || f.ip == t.host) continue;
-          this->say_(false, "Klimaanlage hat jetzt die Adresse " + f.ip);
+          this->say_(false, tr("Klimaanlage hat jetzt die Adresse ") + f.ip);
           std::lock_guard<std::mutex> l(this->mu_);
           if (this->generation_ == gen) {
             this->target_.host = f.ip;
@@ -187,7 +188,7 @@ bool Client::request_(const Target &t, const std::string &command, const std::st
     out = http_post(t.host, t.port, s == "https", path, body, this->timeout_ms);
     this->last_request_ = this->now_();
     if (out.status != 0) {
-      if (this->scheme_ != s) this->say_(false, "Klimaanlage antwortet über " + s);
+      if (this->scheme_ != s) this->say_(false, tr("Klimaanlage antwortet über ") + s);
       this->scheme_ = s;
       this->scheme_failures_ = 0;
       return true;
@@ -207,7 +208,7 @@ void Client::failed_(const std::string &why) {
   this->snap_.error = why;
   // The module restarts every hour for about 7 s: one miss is no reason to say so.
   if (this->failures_ >= 3 || !this->snap_.has_state) {
-    if (this->snap_.online) this->say_(true, "Klimaanlage antwortet nicht: " + why);
+    if (this->snap_.online) this->say_(true, tr("Klimaanlage antwortet nicht: ") + why);
     this->snap_.online = false;
   }
 }
@@ -228,7 +229,7 @@ void Client::poll_(const Target &t) {
   if (id.empty()) {
     if (!this->request_(t, "getDeviceInfo", "", false, a)) return this->failed_(a.error);
     id = Json(a.body).str("airconId");
-    if (id.empty()) return this->failed_("Das Gerät ist keine Klimaanlage");
+    if (id.empty()) return this->failed_(tr("Das Gerät ist keine Klimaanlage"));
     std::lock_guard<std::mutex> l(this->mu_);
     if (this->generation_ != gen) return;
     this->snap_.id = id;
@@ -240,14 +241,14 @@ void Client::poll_(const Target &t) {
   std::string why;
   if (!parse_stat(a.body, s, why)) return this->failed_(a.status == 200 ? why : "HTTP " + std::to_string(a.status));
   const std::string answered = Json(a.body).str("airconId");
-  if (!answered.empty() && answered != id) return this->failed_("An dieser Adresse ist eine andere Klimaanlage");
+  if (!answered.empty() && answered != id) return this->failed_(tr("An dieser Adresse ist eine andere Klimaanlage"));
   if (s.result != 0 && s.result != 1) return this->failed_(describe("getAirconStat", s.result));
   this->failures_ = 0;
   this->last_answer_ = this->now_();
   this->next_poll_ = this->last_answer_ + this->poll_ms;
   std::lock_guard<std::mutex> l(this->mu_);
   if (this->generation_ != gen) return;
-  if (!this->snap_.online) this->say_(false, "Klimaanlage verbunden: " + t.host);
+  if (!this->snap_.online) this->say_(false, tr("Klimaanlage verbunden: ") + t.host);
   this->snap_.online = true;
   this->snap_.error.clear();
   this->snap_.scheme = this->scheme_;
@@ -256,7 +257,7 @@ void Client::poll_(const Target &t) {
       (!this->snap_.mcu.empty() && s.mcu != this->snap_.mcu)) {
     // New module firmware: the account format may have changed (V1 -> V2), so pick it
     // again by the rule and register once more before the next command.
-    this->say_(false, "Neue Firmware der Klimaanlage: " + s.wireless + "/" + s.mcu);
+    this->say_(false, tr("Neue Firmware der Klimaanlage: ") + s.wireless + "/" + s.mcu);
     this->account_ = -1;
     this->registered_ = false;
   }
@@ -272,6 +273,7 @@ void Client::poll_(const Target &t) {
 }
 
 bool Client::register_(const Target &t, std::string &error) {
+  this->slots_full_ = false;
   State state;
   std::string wireless, mcu, id;
   {
@@ -302,11 +304,12 @@ bool Client::register_(const Target &t, std::string &error) {
       return false;
     }
     const long long result = Json(a.body).num("result", -1);
+    this->slots_full_ = result == 2;  // updateAccountInfo: all four slots taken
     if (result == 0) {
       if (acc != first) this->account_ = (int) acc;
       this->registered_ = true;
       this->registered_for_ = id;
-      this->say_(false, std::string("Display bei der Klimaanlage angemeldet (") + (v2 ? "V2" : "V1") + ")");
+      this->say_(false, std::string(tr("Display bei der Klimaanlage angemeldet (")) + (v2 ? "V2" : "V1") + ")");
       return true;
     }
     error = describe("updateAccountInfo", (int) result);
@@ -323,7 +326,7 @@ void Client::finish_(uint32_t seq, bool ok, const std::string &error) {
   this->snap_.done_ok = ok;
   this->snap_.done_error = error;
   this->snap_.waiting_lock = false;
-  if (!ok) this->say_(true, "Befehl nicht übernommen: " + error);
+  if (!ok) this->say_(true, tr("Befehl nicht übernommen: ") + error);
 }
 
 void Client::command_(const Target &t, Pending p) {
@@ -336,7 +339,7 @@ void Client::command_(const Target &t, Pending p) {
   };
   std::string error;
   if (!this->registered_ && !this->register_(t, error)) {
-    if (++p.tries < 2 && error.find("Anmeldeplätze") == std::string::npos) return retry(3000, false);
+    if (++p.tries < 2 && !this->slots_full_) return retry(3000, false);
     return this->finish_(p.seq, false, error);
   }
   State base;
@@ -390,7 +393,7 @@ void Client::command_(const Target &t, Pending p) {
     const long long now = this->unix_time ? this->unix_time() : 0;
     long long wait = expires && now ? (expires - now + 1) * 1000 : 10000;
     wait = std::max<long long>(2000, std::min<long long>(wait, 61000));
-    this->say_(false, "Befehl abgelehnt (" + std::to_string(s.result) + "), neuer Versuch in " +
+    this->say_(false, tr("Befehl abgelehnt (") + std::to_string(s.result) + tr("), neuer Versuch in ") +
                           std::to_string(wait / 1000) + " s");
     return retry(wait, true);
   }
@@ -399,7 +402,7 @@ void Client::command_(const Target &t, Pending p) {
     this->registered_ = false;
     return retry(0, false);
   }
-  this->finish_(p.seq, false, refused(s.result) ? "Gesperrt: gerade von Home Assistant oder der App geschaltet"
+  this->finish_(p.seq, false, refused(s.result) ? tr("Gesperrt: gerade von Home Assistant oder der App geschaltet")
                                                  : describe("setAirconStat", s.result));
 }
 

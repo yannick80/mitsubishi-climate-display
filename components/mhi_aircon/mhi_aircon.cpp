@@ -1,4 +1,5 @@
 #include "mhi_aircon.h"
+#include "i18n.h"
 
 #include <cstring>
 #include <ctime>
@@ -11,6 +12,8 @@
 #endif
 
 namespace esphome::mhi_aircon {
+
+using mhi::tr;
 
 static const char *const TAG = "mhi_aircon";
 static const uint32_t STAGE_MS = 1000;      // taps within this time go out as one command
@@ -87,7 +90,7 @@ void MhiAircon::loop() {
 #endif
   if (net != this->network_) {
     this->network_ = net;
-    if (!net && this->trial_ == Trial::RUNNING) this->end_trial_("kein WLAN");
+    if (!net && this->trial_ == Trial::RUNNING) this->end_trial_(tr("kein WLAN"));
     this->use_target_();
   }
   if (now - this->snap_at_ >= 200) {  // the worker's view, a few times per second
@@ -103,7 +106,7 @@ void MhiAircon::loop() {
       global_preferences->sync();
     }
     if (this->sent_ && this->snap_.done >= this->sent_ && this->snap_.done != done_before) {
-      if (!this->snap_.done_ok) this->show_notice_("Nicht übernommen: " + this->snap_.done_error);
+      if (!this->snap_.done_ok) this->show_notice_(tr("Nicht übernommen: ") + this->snap_.done_error);
       if (!this->staged_) this->has_wanted_ = false;
       this->sent_ = 0;
     }
@@ -111,13 +114,13 @@ void MhiAircon::loop() {
   if (this->sent_ && now - this->sent_at_ > SENT_MAX_MS) {  // never heard back
     this->sent_ = 0;
     if (!this->staged_) this->has_wanted_ = false;
-    this->show_notice_("Nicht übernommen");
+    this->show_notice_(tr("Nicht übernommen"));
   }
   if (this->staged_ && now - this->staged_at_ >= STAGE_MS) {
     this->staged_ = false;
     if (!this->snap_.online || !this->snap_.has_state) {
       this->has_wanted_ = false;
-      this->show_notice_("Nicht verbunden");
+      this->show_notice_(tr("Nicht verbunden"));
     } else if (this->wanted_ == this->snap_.state.s && !this->sent_) {
       this->has_wanted_ = false;  // tapped back to where it was
     } else {
@@ -134,7 +137,7 @@ void MhiAircon::loop() {
       this->trial_ = Trial::OK;
       ESP_LOGI(TAG, "Unit set up: %s (%s)", this->settings_.host, this->settings_.id);
     } else if (now - this->trial_since_ > TRIAL_MS) {
-      this->end_trial_(this->snap_.error.empty() ? "keine Antwort" : this->snap_.error);
+      this->end_trial_(this->snap_.error.empty() ? tr("keine Antwort") : this->snap_.error);
     }
   }
 }
@@ -145,7 +148,7 @@ std::string MhiAircon::firmware() const {
 }
 
 std::string MhiAircon::notice() const {
-  if (this->snap_.waiting_lock) return "Gesperrt, gleich neuer Versuch";
+  if (this->snap_.waiting_lock) return tr("Gesperrt, gleich neuer Versuch");
   if (!this->notice_.empty() && millis() - this->notice_at_ < NOTICE_MS) return this->notice_;
   return "";
 }
@@ -167,47 +170,47 @@ mhi::Settings &MhiAircon::change_() {
 }
 
 void MhiAircon::set_power(bool on) {
-  if (!this->online() || !this->has_state()) return this->show_notice_("Nicht verbunden");
+  if (!this->online() || !this->has_state()) return this->show_notice_(tr("Nicht verbunden"));
   this->change_().power = on;
 }
 
 void MhiAircon::set_mode(mhi::Mode mode) {
-  if (!this->online() || !this->has_state()) return this->show_notice_("Nicht verbunden");
+  if (!this->online() || !this->has_state()) return this->show_notice_(tr("Nicht verbunden"));
   this->change_().mode = mode;
 }
 
 void MhiAircon::step_setpoint(int direction) {
-  if (!this->online() || !this->has_state()) return this->show_notice_("Nicht verbunden");
+  if (!this->online() || !this->has_state()) return this->show_notice_(tr("Nicht verbunden"));
   const float now = this->shown().setpoint;
   const float next = now + (direction > 0 ? mhi::SETPOINT_STEP : -mhi::SETPOINT_STEP);
-  if (next > mhi::SETPOINT_MAX + 0.01f) return this->show_notice_("Höchstens 30 °C");
-  if (next < mhi::SETPOINT_MIN - 0.01f) return this->show_notice_("Mindestens 18 °C");
+  if (next > mhi::SETPOINT_MAX + 0.01f) return this->show_notice_(tr("Höchstens 30 °C"));
+  if (next < mhi::SETPOINT_MIN - 0.01f) return this->show_notice_(tr("Mindestens 18 °C"));
   this->change_().setpoint = next;
 }
 
 void MhiAircon::set_fan(int fan) {
-  if (!this->online() || !this->has_state()) return this->show_notice_("Nicht verbunden");
+  if (!this->online() || !this->has_state()) return this->show_notice_(tr("Nicht verbunden"));
   this->change_().fan = fan;
 }
 
 void MhiAircon::next_fan() { this->set_fan((this->shown().fan + 1) % (mhi::FAN_STEPS + 1)); }
 
 void MhiAircon::set_vane_ud(int v) {
-  if (!this->online() || !this->has_state()) return this->show_notice_("Nicht verbunden");
+  if (!this->online() || !this->has_state()) return this->show_notice_(tr("Nicht verbunden"));
   auto &w = this->change_();
   w.vane_ud = v;
   w.entrust = false;  // a vane of one's own ends 3D auto, as on the remote
 }
 
 void MhiAircon::set_vane_lr(int v) {
-  if (!this->online() || !this->has_state()) return this->show_notice_("Nicht verbunden");
+  if (!this->online() || !this->has_state()) return this->show_notice_(tr("Nicht verbunden"));
   auto &w = this->change_();
   w.vane_lr = v;
   w.entrust = false;
 }
 
 void MhiAircon::set_entrust(bool on) {
-  if (!this->online() || !this->has_state()) return this->show_notice_("Nicht verbunden");
+  if (!this->online() || !this->has_state()) return this->show_notice_(tr("Nicht verbunden"));
   this->change_().entrust = on;
 }
 
@@ -217,7 +220,7 @@ void MhiAircon::try_out(const std::string &id, const std::string &ip) {
   this->cancel_trial();
   if (!mhi::valid_ip(ip)) {
     this->trial_ = Trial::FAILED;
-    this->trial_error_ = "ungültige Adresse";
+    this->trial_error_ = tr("ungültige Adresse");
     return;
   }
   this->trial_host_ = ip;
@@ -232,7 +235,7 @@ void MhiAircon::try_out(const std::string &id, const std::string &ip) {
 }
 
 void MhiAircon::cancel_trial() {
-  if (this->trial_ == Trial::RUNNING) this->end_trial_("abgebrochen");
+  if (this->trial_ == Trial::RUNNING) this->end_trial_(tr("abgebrochen"));
   this->trial_ = Trial::NONE;
 }
 

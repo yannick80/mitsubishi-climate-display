@@ -10,8 +10,8 @@
 
 namespace ui {
 
-/// On-screen keyboard (QWERTZ) with every ASCII character: the keyboard of LVGL
-/// lacks ^ ` | ~, and Wi-Fi passwords may contain them.
+/// On-screen keyboard with every ASCII character (QWERTZ in German, QWERTY in English):
+/// the keyboard of LVGL lacks ^ ` | ~, and Wi-Fi passwords may contain them.
 class Keyboard {
  public:
   enum Layout { LETTERS, SYMBOLS, NUMBERS };
@@ -30,28 +30,48 @@ class Keyboard {
   }
 
  protected:
-  static constexpr const char *SHIFT = "\U000F0636", *BACK = "\U000F0B5C", *OK = "OK", *SPACE = "Leerzeichen",
-                              *TO_SYMBOLS = "#+=", *TO_LETTERS = "abc";
+  static constexpr const char *SHIFT = "\U000F0636", *BACK = "\U000F0B5C", *OK = "OK", *SPACE_DE = "Leerzeichen",
+                              *SPACE_EN = "Space", *TO_SYMBOLS = "#+=", *TO_LETTERS = "abc";
+  static bool space_(const std::string &key) { return key == SPACE_DE || key == SPACE_EN; }
 
   void draw_() {
     static const char *const LOWER[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
                                         "q", "w", "e", "r", "t", "z", "u", "i", "o", "p", "\n",
                                         "a", "s", "d", "f", "g", "h", "j", "k", "l", "\n",
                                         SHIFT, "y", "x", "c", "v", "b", "n", "m", BACK, "\n",
-                                        TO_SYMBOLS, "-", SPACE, ".", OK, nullptr};
+                                        TO_SYMBOLS, "-", SPACE_DE, ".", OK, nullptr};
     static const char *const UPPER[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
                                         "Q", "W", "E", "R", "T", "Z", "U", "I", "O", "P", "\n",
                                         "A", "S", "D", "F", "G", "H", "J", "K", "L", "\n",
                                         SHIFT, "Y", "X", "C", "V", "B", "N", "M", BACK, "\n",
-                                        TO_SYMBOLS, "-", SPACE, ".", OK, nullptr};
+                                        TO_SYMBOLS, "-", SPACE_DE, ".", OK, nullptr};
     static const char *const SIGNS[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
                                         "!", "\"", "#", "$", "%", "&", "/", "(", ")", "=", "\n",
                                         "?", "*", "+", "~", "'", "`", "^", "<", ">", "|", "\n",
                                         "{", "}", "[", "]", "\\", ";", ":", ",", "_", "@", BACK, "\n",
-                                        TO_LETTERS, "-", SPACE, ".", OK, nullptr};
+                                        TO_LETTERS, "-", SPACE_DE, ".", OK, nullptr};
+    static const char *const LOWER_EN[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
+                                           "q", "w", "e", "r", "t", "y", "u", "i", "o", "p", "\n",
+                                           "a", "s", "d", "f", "g", "h", "j", "k", "l", "\n",
+                                           SHIFT, "z", "x", "c", "v", "b", "n", "m", BACK, "\n",
+                                           TO_SYMBOLS, "-", SPACE_EN, ".", OK, nullptr};
+    static const char *const UPPER_EN[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
+                                           "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P", "\n",
+                                           "A", "S", "D", "F", "G", "H", "J", "K", "L", "\n",
+                                           SHIFT, "Z", "X", "C", "V", "B", "N", "M", BACK, "\n",
+                                           TO_SYMBOLS, "-", SPACE_EN, ".", OK, nullptr};
+    static const char *const SIGNS_EN[] = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "\n",
+                                           "!", "\"", "#", "$", "%", "&", "/", "(", ")", "=", "\n",
+                                           "?", "*", "+", "~", "'", "`", "^", "<", ">", "|", "\n",
+                                           "{", "}", "[", "]", "\\", ";", ":", ",", "_", "@", BACK, "\n",
+                                           TO_LETTERS, "-", SPACE_EN, ".", OK, nullptr};
     static const char *const DIGITS[] = {"1", "2", "3", "\n", "4", "5", "6", "\n", "7", "8", "9", "\n",
                                          ".", "0", BACK, "\n", OK, nullptr};
-    const char *const *map = layout_ == NUMBERS ? DIGITS : layout_ == SYMBOLS ? SIGNS : shift_ ? UPPER : LOWER;
+    const bool en = mhi::english();
+    const char *const *map = layout_ == NUMBERS ? DIGITS
+                             : layout_ == SYMBOLS ? (en ? SIGNS_EN : SIGNS)
+                             : shift_ ? (en ? UPPER_EN : UPPER)
+                                      : (en ? LOWER_EN : LOWER);
     lv_buttonmatrix_set_map(matrix_, map);
     uint32_t button = 0;
     for (const char *const *t = map; *t; t++) {
@@ -65,7 +85,7 @@ class Keyboard {
       if (key == OK || (key == SHIFT && shift_)) lv_buttonmatrix_set_button_ctrl(matrix_, button, LV_BUTTONMATRIX_CTRL_CHECKED);
       const bool wide = layout_ != NUMBERS;
       lv_buttonmatrix_set_button_width(matrix_, button,
-                                       !wide ? 1 : key == SPACE ? 8 : key == OK ? 5 : command && key != SHIFT ? 4
+                                       !wide ? 1 : space_(key) ? 8 : key == OK ? 5 : command && key != SHIFT ? 4
                                        : (key == SHIFT || (key == BACK && layout_ == LETTERS)) ? 3 : 2);
       button++;
     }
@@ -87,7 +107,7 @@ class Keyboard {
     } else if (key == BACK) {
       lv_textarea_delete_char(area_);
     } else {
-      lv_textarea_add_text(area_, key == SPACE ? " " : key.c_str());
+      lv_textarea_add_text(area_, space_(key) ? " " : key.c_str());
       if (shift_ == 1 && lv_obj_is_valid(matrix_) && key[0] >= 'A' && key[0] <= 'Z') {
         shift_ = 0;
         draw_();
@@ -108,6 +128,8 @@ class Setup {
   esphome::wifi_setup::WifiSetup *wifi = nullptr;
   esphome::mhi_aircon::MhiAircon *ac = nullptr;
   lv_obj_t *title, *home, *home_wifi, *home_unit;
+  lv_obj_t *home_wifi_title, *home_unit_title, *home_language_title, *home_language, *home_help;
+  std::function<void(mhi::Language)> set_language;  // stores it
   lv_obj_t *list, *rows, *list_hint, *list_manual;
   lv_obj_t *input, *input_hint, *input_note, *area, *keys;
   lv_obj_t *result, *result_icon, *result_title, *result_text, *result_button;
@@ -157,6 +179,14 @@ class Setup {
     }
   }
 
+  /// Deutsch ⇄ English, from the start page
+  void toggle_language() {
+    const auto next = mhi::english() ? mhi::GERMAN : mhi::ENGLISH;
+    mhi::language = next;
+    if (set_language) set_language(next);
+    go(step_);
+  }
+
   /// "Anderes Netz" / "IP-Adresse" below the list
   void manual() {
     if (step_ == WIFI_LIST) {
@@ -176,16 +206,16 @@ class Setup {
   void submit() {
     const std::string s = lv_textarea_get_text(area);
     if (step_ == WIFI_NAME) {
-      if (s.empty() || s.size() > 32) return complain_("1 bis 32 Zeichen");
+      if (s.empty() || s.size() > 32) return complain_(tr("1 bis 32 Zeichen"));
       ssid_ = s;
       ask_(WIFI_PASSWORD);
     } else if (step_ == WIFI_PASSWORD) {
-      if (s.empty() && !hidden_()) return complain_("Passwort fehlt");
-      if (!s.empty() && s.size() < 8) return complain_("Mindestens 8 Zeichen");
+      if (s.empty() && !hidden_()) return complain_(tr("Passwort fehlt"));
+      if (!s.empty() && s.size() < 8) return complain_(tr("Mindestens 8 Zeichen"));
       wifi->try_out(ssid_, s);
       go(WIFI_RESULT);
     } else if (step_ == UNIT_IP) {
-      if (!mhi::valid_ip(s)) return complain_("Vier Zahlen, z. B. 192.168.1.100");
+      if (!mhi::valid_ip(s)) return complain_(tr("Vier Zahlen, z. B. 192.168.1.100"));
       ip_ = s;
       ac->try_out(id_, ip_);
       go(UNIT_RESULT);
@@ -215,24 +245,31 @@ class Setup {
     if (step == WIFI_LIST || step == UNIT_LIST) {
       lv_obj_clean(rows);
       since_ = esphome::millis();
-      text(list_manual, step == WIFI_LIST ? "Anderes Netz …" : "IP-Adresse eingeben …");
+      text(list_manual, tr(step == WIFI_LIST ? "Anderes Netz …" : "IP-Adresse eingeben …"));
       if (step == WIFI_LIST) wifi->start_search();
       if (step == UNIT_LIST) ac->start_search();
     }
-    text(title, step == HOME ? "Einrichtung" : step <= WIFI_RESULT ? "WLAN" : "Klimaanlage");
+    text(title, tr(step == HOME ? "Einrichtung" : step <= WIFI_RESULT ? "WLAN" : "Klimaanlage"));
     tick();
   }
 
   /// A few times per second while the page is open.
   void tick() {
     if (step_ == HOME) {
+      text(home_wifi_title, tr("WLAN"));
+      text(home_unit_title, tr("Klimaanlage"));
+      text(home_language_title, tr("Sprache · Language"));
+      text(home_language, mhi::english() ? "English" : "Deutsch");
+      text(home_help, tr("Du brauchst das WLAN-Passwort. Das Display sucht die Klimaanlage (WLAN-Modul WF-RAC) im "
+                         "WLAN; findet es sie nicht, gibst du ihre IP-Adresse ein.\n\nNeue Angaben gelten erst, wenn "
+                         "die Verbindung damit klappt."));
       text(home_wifi, wifi->connected()    ? wifi->ssid() + " · " + wifi->ip()
-                      : wifi->configured() ? wifi->ssid() + " · nicht verbunden"
-                                           : "Noch nicht eingerichtet");
+                      : wifi->configured() ? wifi->ssid() + tr(" · nicht verbunden")
+                                           : std::string(tr("Noch nicht eingerichtet")));
       color(home_wifi, wifi->connected() ? ENV : WARN);
-      text(home_unit, ac->online()       ? "Verbunden · " + ac->configured_host()
-                      : ac->configured() ? ac->configured_host() + " · " + (ac->error().empty() ? "verbinde …" : ac->error())
-                                         : "Noch nicht eingerichtet");
+      text(home_unit, ac->online()       ? tr("Verbunden · ") + ac->configured_host()
+                      : ac->configured() ? ac->configured_host() + " · " + (ac->error().empty() ? tr("verbinde …") : ac->error())
+                                         : std::string(tr("Noch nicht eingerichtet")));
       color(home_unit, ac->online() ? ENV : WARN);
     } else if (step_ == WIFI_LIST) {
       show_networks_();
@@ -241,15 +278,15 @@ class Setup {
     } else if (step_ == WIFI_RESULT) {
       using Trial = esphome::wifi_setup::WifiSetup::Trial;
       const Trial t = wifi->trial();
-      show_result_(t == Trial::RUNNING, t == Trial::OK, t == Trial::OK ? "WLAN verbunden" : "Keine Verbindung",
+      show_result_(t == Trial::RUNNING, t == Trial::OK, tr(t == Trial::OK ? "WLAN verbunden" : "Keine Verbindung"),
                    t == Trial::OK ? ssid_ + " · " + wifi->ip() : t == Trial::RUNNING ? ssid_ : wifi->trial_error(),
-                   ac->configured() ? "Fertig" : "Weiter");
+                   tr(ac->configured() ? "Fertig" : "Weiter"));
     } else if (step_ == UNIT_RESULT) {
       using Trial = esphome::mhi_aircon::MhiAircon::Trial;
       const Trial t = ac->trial();
-      show_result_(t == Trial::RUNNING, t == Trial::OK, t == Trial::OK ? "Klimaanlage verbunden" : "Keine Verbindung",
+      show_result_(t == Trial::RUNNING, t == Trial::OK, tr(t == Trial::OK ? "Klimaanlage verbunden" : "Keine Verbindung"),
                    t == Trial::FAILED ? ac->trial_error() : t == Trial::OK ? ip_ + " · " + mac_(ac->configured_id()) : ip_,
-                   "Fertig");
+                   tr("Fertig"));
     }
   }
 
@@ -301,9 +338,9 @@ class Setup {
   void show_input_(Step step) {
     go(step);
     lv_textarea_set_max_length(area, step == WIFI_NAME ? 32 : step == WIFI_PASSWORD ? 63 : 15);
-    text(input_hint, step == WIFI_NAME       ? "Name des WLANs (SSID)"
-                     : step == WIFI_PASSWORD ? "Passwort für „" + ssid_ + "“"
-                                             : "IP-Adresse der Klimaanlage (WLAN-Modul)");
+    text(input_hint, step == WIFI_NAME       ? std::string(tr("Name des WLANs (SSID)"))
+                     : step == WIFI_PASSWORD ? tr("Passwort für „") + ssid_ + tr("“")
+                                             : std::string(tr("IP-Adresse der Klimaanlage (WLAN-Modul)")));
     keyboard_.show(step == UNIT_IP ? Keyboard::NUMBERS : Keyboard::LETTERS);
     count_();
   }
@@ -311,10 +348,10 @@ class Setup {
   void count_() {
     const size_t n = std::string(lv_textarea_get_text(area)).size();
     color(input_note, MUTED);
-    text(input_note, step_ == UNIT_IP                             ? "In der App: Gerät → Info, oder im Router"
-                     : step_ == WIFI_PASSWORD && !from_list_ && !n ? "Leer lassen, wenn es offen ist"
-                     : step_ == WIFI_PASSWORD                      ? std::to_string(n) + " Zeichen"
-                                                                   : "");
+    text(input_note, step_ == UNIT_IP                             ? std::string(tr("In der App: Gerät → Info, oder im Router"))
+                     : step_ == WIFI_PASSWORD && !from_list_ && !n ? std::string(tr("Leer lassen, wenn es offen ist"))
+                     : step_ == WIFI_PASSWORD                      ? std::to_string(n) + tr(" Zeichen")
+                                                                   : std::string());
   }
   void complain_(const std::string &why) {
     text(input_note, why);
@@ -324,9 +361,9 @@ class Setup {
   void show_result_(bool running, bool ok, const std::string &head, const std::string &detail, const char *next) {
     text(result_icon, running ? "\U000F051F" : ok ? "\U000F05E0" : "\U000F0028");
     color(result_icon, running ? MUTED : ok ? ENV : BAD);
-    text(result_title, running ? "Verbinde …" : head);
+    text(result_title, running ? std::string(tr("Verbinde …")) : head);
     text(result_text, detail);
-    text(result_button, running ? "Abbrechen" : ok ? next : "Eingabe ändern");
+    text(result_button, tr(running ? "Abbrechen" : ok ? next : "Eingabe ändern"));
   }
 
   /// Row `i` of the list, created when needed: name, small line below, icon on the right.
@@ -386,11 +423,11 @@ class Setup {
     for (uint32_t i = 0; i < found.size(); i++) {
       const int level = found[i].rssi > -60 ? 3 : found[i].rssi > -70 ? 2 : found[i].rssi > -80 ? 1 : 0;
       static const char *const WORDS[] = {"sehr schwach", "schwach", "gut", "sehr gut"};
-      const std::string sub = std::string(found[i].ssid == current ? "verbunden · " : "") + "Empfang " + WORDS[level] +
-                              (found[i].locked ? "" : " · offen");
+      const std::string sub = std::string(found[i].ssid == current ? tr("verbunden · ") : "") + tr("Empfang ") +
+                              tr(WORDS[level]) + (found[i].locked ? "" : tr(" · offen"));
       row_(i, found[i].ssid, sub, (found[i].locked ? LOCKED : OPEN)[level]);
     }
-    text(list_hint, found.empty() ? "Suche WLANs …" : "Nur Netze mit 2,4 GHz");
+    text(list_hint, tr(found.empty() ? "Suche WLANs …" : "Nur Netze mit 2,4 GHz"));
   }
 
   /// "a0b1c2d3e4f5" → "a0:b1:c2:d3:e4:f5"
@@ -404,14 +441,14 @@ class Setup {
   void show_devices_() {
     const auto &found = ac->found();
     for (uint32_t i = 0; i < found.size(); i++)
-      row_(i, found[i].ip, "Modul " + mac_(found[i].id) + (found[i].id == ac->configured_id() ? " · bisher" : ""),
+      row_(i, found[i].ip, tr("Modul ") + mac_(found[i].id) + (found[i].id == ac->configured_id() ? tr(" · bisher") : ""),
            "\U000F0142");
     const bool late = esphome::millis() - since_ > 15000;
-    text(list_hint, !wifi->connected()  ? "Zuerst das WLAN einrichten"
-                    : found.size() == 1 ? "Gefunden – antippen"
-                    : !found.empty()    ? "Welche Klimaanlage? Die App zeigt das Ende der Nummer."
-                    : !late             ? "Suche Klimaanlagen im WLAN …"
-                                        : "Nichts gefunden. Ist sie im selben WLAN?");
+    text(list_hint, tr(!wifi->connected()  ? "Zuerst das WLAN einrichten"
+                       : found.size() == 1 ? "Gefunden – antippen"
+                       : !found.empty()    ? "Welche Klimaanlage? Die App zeigt das Ende der Nummer."
+                       : !late             ? "Suche Klimaanlagen im WLAN …"
+                                           : "Nichts gefunden. Ist sie im selben WLAN?"));
   }
 
   Keyboard keyboard_;
