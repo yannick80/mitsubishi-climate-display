@@ -10,6 +10,9 @@ substitutions:
   night_to: "6"               # … until 06:00 (same hour twice: no night)
   brightness_day: "90"        # backlight in % by day …
   brightness_night: "35"      # … and at night after a touch
+  night_by_sun: "false"       # "true": night from sunset to sunrise (needs the location)
+  latitude: NAN               # location for the sun, e.g. 50.11 …
+  longitude: NAN              # … and 8.68 (also entered on the display)
 
 globals:
   - id: ui_language           # mhi::Language, kept across restarts
@@ -33,6 +36,18 @@ globals:
     type: int
     restore_value: true
     initial_value: ${brightness_night}
+  - id: cfg_night_by_sun
+    type: bool
+    restore_value: true
+    initial_value: ${night_by_sun}
+  - id: cfg_latitude
+    type: float
+    restore_value: true
+    initial_value: ${latitude}
+  - id: cfg_longitude
+    type: float
+    restore_value: true
+    initial_value: ${longitude}
 
 font:
   - file: { type: gfonts, family: Nunito, weight: 600 }
@@ -120,6 +135,16 @@ script:
           s.night_slider = id(su_night_slider);
           s.night_pct = id(su_night_pct);
           s.defaults_text = id(su_defaults_text);
+          s.by_sun = &id(cfg_night_by_sun);
+          s.def_by_sun = ${night_by_sun};
+          s.latitude = &id(cfg_latitude);
+          s.longitude = &id(cfg_longitude);
+          s.mode_hours = id(su_mode_hours);
+          s.mode_sun = id(su_mode_sun);
+          s.sun_times = id(su_sun_times);
+          s.place_row = id(su_place_row);
+          s.place_title = id(su_place_title);
+          s.place = id(su_place);
           s.set_language = [](mhi::Language l) {
             id(ui_language) = l;
             id(update_ui).execute();
@@ -351,8 +376,35 @@ lvgl:
                   styles: pick
                   scrollable: false
                   widgets:
-                    - label: { id: su_night_title, text: "", x: 18, y: 18 }
-                    - label: { id: su_night_hint, text: "", text_font: f_small, text_color: 0x9A9AA0, x: 18, y: 48, width: 190 }
+                    - label: { id: su_night_title, text: "", x: 18, y: 12 }
+                    - button:
+                        id: su_mode_hours
+                        x: 18
+                        y: 44
+                        width: 92
+                        height: 38
+                        radius: 10
+                        shadow_width: 0
+                        border_width: 0
+                        on_click:
+                          - lambda: ui::setup.set_night_by_sun(false);
+                        widgets:
+                          - label: { text: "", text_font: f_small, align: CENTER }
+                    - button:
+                        id: su_mode_sun
+                        x: 114
+                        y: 44
+                        width: 92
+                        height: 38
+                        radius: 10
+                        shadow_width: 0
+                        border_width: 0
+                        on_click:
+                          - lambda: ui::setup.set_night_by_sun(true);
+                        widgets:
+                          - label: { text: "", text_font: f_small, align: CENTER }
+                    - label: { id: su_night_hint, text: "", text_font: f_tiny, text_color: 0x9A9AA0, x: 18, y: 94, width: 190 }
+                    - label: { id: su_sun_times, text: "", text_font: f_small, text_align: CENTER, x: 216, y: 34, width: 224, hidden: true }
                     - roller:
                         id: su_night_from
                         x: 216
@@ -440,9 +492,22 @@ lvgl:
                           - lambda: ui::setup.set_brightness(true, (int) x);
                     - label: { id: su_night_pct, text: "", text_font: f_small, text_color: 0x9A9AA0, align: TOP_RIGHT, x: -18, y: 96 }
               - button:
+                  id: su_place_row
+                  x: 12
+                  y: 296
+                  width: 456
+                  height: 56
+                  styles: pick
+                  on_click:
+                    - lambda: ui::setup.edit_place();
+                  widgets:
+                    - label: { id: su_place_title, text: "", align: LEFT_MID, x: 18 }
+                    - label: { id: su_place, text: "", text_font: f_small, text_color: 0x9A9AA0, align: RIGHT_MID, x: -52 }
+                    - label: { text: "\U000F0142", text_font: f_icon_setup, text_color: 0x9A9AA0, align: RIGHT_MID, x: -12 }
+              - button:
                   id: su_defaults
                   x: 12
-                  y: 300
+                  y: 362
                   width: 456
                   height: 48
                   styles: pick

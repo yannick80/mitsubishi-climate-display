@@ -57,6 +57,7 @@ def tr_arguments(src):
 wanted = {}
 files = [p for p in (ROOT / "components").rglob("*.cpp") if p.name != "i18n.cpp"]
 files += list((ROOT / "ui").glob("*.h")) + list((ROOT / "ui").glob("*.yaml"))
+files += [ROOT / "klima-display.yaml"]
 for path in files:
     src = path.read_text()
     for arg in tr_arguments(src):

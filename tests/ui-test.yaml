@@ -130,6 +130,49 @@ esphome:
                check(id(cfg_night_from) == 22 && id(cfg_night_to) == 6 && id(cfg_bri_day) == 90 && id(cfg_bri_night) == 35,
                      "defaults back");
                check(lv_roller_get_selected(id(su_night_from)->obj) == 22, "roller back to 22");
+
+               // ---- the sun (its height is made up here; on the device it comes from the sun component)
+               static float sun = 20.0f;
+               ui::setup.sun_elevation = []() { return sun; };
+               ui::setup.sun_times_text = []() { return std::string("Sunset 16:32\nSunrise 08:19"); };
+               click(id(su_mode_sun));
+               ui::setup.tick();
+               check(id(cfg_night_by_sun) && lv_obj_is_hidden(id(su_night_from)->obj), "sun mode: rollers hidden");
+               check(label(id(su_sun_times)) == "Enter the location first", "no place: " + label(id(su_sun_times)));
+               check(ui::setup.is_night(true, 23) && !ui::setup.is_night(true, 12), "no place: by the hours");
+               ui::setup.edit_place();
+               check(ui::setup.step() == ui::Setup::PLACE_LAT, "latitude asked");
+               lv_textarea_set_text(id(su_area), "100");
+               ui::setup.submit();
+               check(label(id(su_input_note)) == "Between −90 and 90", "100 refused: " + label(id(su_input_note)));
+               lv_textarea_set_text(id(su_area), "50.11");
+               ui::setup.submit();
+               check(ui::setup.step() == ui::Setup::PLACE_LON, "longitude asked");
+               lv_textarea_set_text(id(su_area), "-8.5");
+               ui::setup.submit();
+               ui::setup.tick();
+               check(ui::setup.step() == ui::Setup::DISPLAY && std::fabs(id(cfg_latitude) - 50.11f) < 0.001f &&
+                     std::fabs(id(cfg_longitude) + 8.5f) < 0.001f, "place stored");
+               check(label(id(su_place)) == "50.11° N · 8.50° W", "place " + label(id(su_place)));
+               check(label(id(su_sun_times)) == "Sunset 16:32\nSunrise 08:19", "sun times shown");
+               check(!ui::setup.is_night(true, 23) && std::fabs(ui::setup.level(true, 23) - 0.90f) < 0.001f,
+                     "sun at 20°: day, 90 % even at 23 h");
+               sun = -10.0f;
+               check(ui::setup.is_night(true, 12) && std::fabs(ui::setup.level(true, 12) - 0.35f) < 0.001f,
+                     "sun at -10°: night, 35 % even at noon");
+               sun = 0.0f;
+               check(!ui::setup.is_night(true, 12) && std::fabs(ui::setup.level(true, 12) - 0.625f) < 0.001f,
+                     "sun at 0°: not yet night, halfway 62.5 %");
+               click(id(su_mode_hours));
+               sun = -10.0f;
+               check(!id(cfg_night_by_sun) && !ui::setup.is_night(true, 12) &&
+                     std::fabs(ui::setup.level(true, 12) - 0.35f) < 0.001f, "hours mode: night by the hours, level by the sun");
+               ui::setup.edit_place();
+               check(std::string(lv_textarea_get_text(id(su_area))) == "50.11", "latitude prefilled: " + std::string(lv_textarea_get_text(id(su_area))));
+               lv_textarea_set_text(id(su_area), "");
+               ui::setup.submit();
+               ui::setup.tick();
+               check(std::isnan(id(cfg_latitude)) && label(id(su_place)) == "not set", "place removed");
              }, 3000},
           };
           (void) yes;
