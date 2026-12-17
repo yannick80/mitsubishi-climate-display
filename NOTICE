@@ -3,7 +3,7 @@ Copyright (c) 2026 Yann Karl
 
 components/mhi_aircon/protocol.cpp and components/mhi_aircon/tables.cpp are
 ported from pywfrac (https://github.com/blues-sechseck/pywfrac), licensed under
-the MIT License above:
+the MIT License (see LICENSE):
 
 Copyright (c) 2022 jeatheak
 Copyright (c) 2026 blues-sechseck
