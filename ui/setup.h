@@ -122,7 +122,7 @@ class Keyboard {
 
 class Setup {
  public:
-  enum Step { CLOSED, HOME, WIFI_LIST, WIFI_NAME, WIFI_PASSWORD, WIFI_RESULT, UNIT_LIST, UNIT_IP, UNIT_RESULT };
+  enum Step { CLOSED, HOME, WIFI_LIST, WIFI_NAME, WIFI_PASSWORD, WIFI_RESULT, UNIT_LIST, UNIT_IP, UNIT_RESULT, DISPLAY };
 
   // ---- set once by ui/setup.yaml
   esphome::wifi_setup::WifiSetup *wifi = nullptr;
@@ -130,6 +130,47 @@ class Setup {
   lv_obj_t *title, *home, *home_wifi, *home_unit;
   lv_obj_t *home_wifi_title, *home_unit_title, *home_language_title, *home_language, *home_help;
   std::function<void(mhi::Language)> set_language;  // stores it
+
+  // ---- display: night hours and brightness (globals of ui/setup.yaml, kept across restarts)
+  int *night_from = nullptr, *night_to = nullptr, *bri_day = nullptr, *bri_night = nullptr;
+  int def_night_from = 22, def_night_to = 6, def_bri_day = 90, def_bri_night = 35;  // "Standardwerte"
+  lv_obj_t *display, *home_display_title, *home_display;
+  lv_obj_t *night_title, *night_hint, *night_until, *roll_from, *roll_to;
+  lv_obj_t *bri_title, *day_label, *day_slider, *day_pct, *night_label, *night_slider, *night_pct, *defaults_text;
+  std::function<void()> display_changed;     // the stored values apply now (backlight)
+  std::function<void(int)> show_brightness;  // a slider is dragged: this level for now
+
+  /// Night: the hours from..to (from > to spans midnight, from == to: never). No time: day.
+  bool is_night(bool time_valid, int hour) const {
+    if (!night_from || !time_valid || *night_from == *night_to) return false;
+    return *night_from > *night_to ? hour >= *night_from || hour < *night_to : hour >= *night_from && hour < *night_to;
+  }
+  /// Backlight 0–1 for the hour
+  float level(bool time_valid, int hour) const {
+    if (!bri_day) return 0.9f;
+    return (is_night(time_valid, hour) ? *bri_night : *bri_day) / 100.0f;
+  }
+  void set_night(bool from, int hour) {
+    if (!night_from) return;
+    (from ? *night_from : *night_to) = hour;
+    changed_();
+  }
+  /// While dragging: the number and the level itself; on release: stored.
+  void drag_brightness(bool night, int pct) {
+    text(night ? night_pct : day_pct, std::to_string(pct) + " %");
+    if (show_brightness) show_brightness(pct);
+  }
+  void set_brightness(bool night, int pct) {
+    if (!bri_day) return;
+    (night ? *bri_night : *bri_day) = pct;
+    changed_();
+  }
+  void defaults() {
+    if (!night_from) return;
+    *night_from = def_night_from, *night_to = def_night_to, *bri_day = def_bri_day, *bri_night = def_bri_night;
+    sync_display_();
+    changed_();
+  }
   lv_obj_t *list, *rows, *list_hint, *list_manual;
   lv_obj_t *input, *input_hint, *input_note, *area, *keys;
   lv_obj_t *result, *result_icon, *result_title, *result_text, *result_button;
@@ -242,6 +283,8 @@ class Setup {
     hide(list, step != WIFI_LIST && step != UNIT_LIST);
     hide(input, step != WIFI_NAME && step != WIFI_PASSWORD && step != UNIT_IP);
     hide(result, step != WIFI_RESULT && step != UNIT_RESULT);
+    hide(display, step != DISPLAY);
+    if (step == DISPLAY) sync_display_();
     if (step == WIFI_LIST || step == UNIT_LIST) {
       lv_obj_clean(rows);
       since_ = esphome::millis();
@@ -249,7 +292,7 @@ class Setup {
       if (step == WIFI_LIST) wifi->start_search();
       if (step == UNIT_LIST) ac->start_search();
     }
-    text(title, tr(step == HOME ? "Einrichtung" : step <= WIFI_RESULT ? "WLAN" : "Klimaanlage"));
+    text(title, tr(step == HOME ? "Einrichtung" : step == DISPLAY ? "Anzeige" : step <= WIFI_RESULT ? "WLAN" : "Klimaanlage"));
     tick();
   }
 
@@ -259,10 +302,11 @@ class Setup {
       text(home_wifi_title, tr("WLAN"));
       text(home_unit_title, tr("Klimaanlage"));
       text(home_language_title, tr("Sprache · Language"));
+      text(home_display_title, tr("Anzeige"));
+      text(home_display, display_summary_());
       text(home_language, mhi::english() ? "English" : "Deutsch");
-      text(home_help, tr("Du brauchst das WLAN-Passwort. Das Display sucht die Klimaanlage (WLAN-Modul WF-RAC) im "
-                         "WLAN; findet es sie nicht, gibst du ihre IP-Adresse ein.\n\nNeue Angaben gelten erst, wenn "
-                         "die Verbindung damit klappt."));
+      text(home_help, tr("Das Display sucht die Klimaanlage (WLAN-Modul WF-RAC) im WLAN; findet es sie nicht, gibst "
+                         "du ihre IP-Adresse ein. Neue Angaben gelten erst, wenn die Verbindung damit klappt."));
       text(home_wifi, wifi->connected()    ? wifi->ssid() + " · " + wifi->ip()
                       : wifi->configured() ? wifi->ssid() + tr(" · nicht verbunden")
                                            : std::string(tr("Noch nicht eingerichtet")));
@@ -271,6 +315,14 @@ class Setup {
                       : ac->configured() ? ac->configured_host() + " · " + (ac->error().empty() ? tr("verbinde …") : ac->error())
                                          : std::string(tr("Noch nicht eingerichtet")));
       color(home_unit, ac->online() ? ENV : WARN);
+    } else if (step_ == DISPLAY) {
+      text(night_title, tr("Nachtmodus"));
+      text(night_hint, tr("dunkel, wenn niemand tippt"));
+      text(night_until, tr("bis"));
+      text(bri_title, tr("Helligkeit"));
+      text(day_label, tr("Tag"));
+      text(night_label, tr("Nacht"));
+      text(defaults_text, tr("Standardwerte"));
     } else if (step_ == WIFI_LIST) {
       show_networks_();
     } else if (step_ == UNIT_LIST) {
@@ -311,6 +363,26 @@ class Setup {
 
  protected:
   bool hidden_() const { return !from_list_; }
+
+  void changed_() {
+    if (display_changed) display_changed();
+  }
+  void sync_display_() {
+    if (!night_from) return;
+    lv_roller_set_selected(roll_from, (uint32_t) *night_from, LV_ANIM_OFF);
+    lv_roller_set_selected(roll_to, (uint32_t) *night_to, LV_ANIM_OFF);
+    lv_slider_set_value(day_slider, *bri_day, LV_ANIM_OFF);
+    lv_slider_set_value(night_slider, *bri_night, LV_ANIM_OFF);
+    text(day_pct, std::to_string(*bri_day) + " %");
+    text(night_pct, std::to_string(*bri_night) + " %");
+  }
+  /// "Nacht 22–6 Uhr · 90 % / 35 %"
+  std::string display_summary_() const {
+    if (!night_from) return "";
+    const std::string levels = std::to_string(*bri_day) + " % / " + std::to_string(*bri_night) + " %";
+    if (*night_from == *night_to) return tr("Kein Nachtmodus · ") + levels;
+    return tr("Nacht ") + std::to_string(*night_from) + "–" + std::to_string(*night_to) + tr(" Uhr") + " · " + levels;
+  }
 
   void stop_() {
     if (step_ == WIFI_LIST) wifi->stop_search();
