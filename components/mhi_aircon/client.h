@@ -106,6 +106,7 @@ class Client {
   long long last_request_ = 0, next_poll_ = 0, next_search_ = 0, last_answer_ = 0, next_rediscover_ = 0;
   bool registered_ = false;
   std::string registered_for_;
+  bool slots_full_ = false;  // the last registration found all slots taken
   int account_ = -1;  // -1: by the firmware rule, else (int) Account that worked
 };
 

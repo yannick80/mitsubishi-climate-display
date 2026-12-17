@@ -1,4 +1,5 @@
 #include "protocol.h"
+#include "i18n.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -74,10 +75,10 @@ bool decode(const std::string &base64, State &out, std::string *why) {
     if (why) *why = w;
     return false;
   };
-  if (!base64_decode(base64, d)) return fail("kein Base64");
-  if (d.size() < 21) return fail("zu kurz");
+  if (!base64_decode(base64, d)) return fail(tr("kein Base64"));
+  if (d.size() < 21) return fail(tr("zu kurz"));
   const size_t start = (size_t) d[18] * 4 + 21;  // COMMAND block: 18 + count + segments + CRC
-  if (d.size() < start + 19 + 2) return fail("zu kurz");
+  if (d.size() < start + 19 + 2) return fail(tr("zu kurz"));
   const uint8_t *s = &d[start];
   State st;
   for (int i = 0; i < 18; i++) st.raw[i] = s[i];
@@ -311,7 +312,7 @@ bool parse_stat(const std::string &body, StatAnswer &out, std::string &why) {
   out = StatAnswer();
   out.result = (int) j.num("result", -1);
   if (out.result < 0) {
-    why = "keine gültige Antwort";
+    why = tr("keine gültige Antwort");
     return false;
   }
   out.expires = j.num("expires", 0);
@@ -331,16 +332,16 @@ std::string describe(const std::string &command, int result) {
   switch (result) {
     case 0: return "ok";
     case 1:
-      if (command == "getAirconStat") return "keine frischen Daten vom Innengerät";
+      if (command == "getAirconStat") return tr("keine frischen Daten vom Innengerät");
       [[fallthrough]];
     case 11:
-    case 12: return "abgelehnt, gerade gesperrt";
-    case 2: return command == "updateAccountInfo" ? "alle vier Anmeldeplätze belegt" : "abgelehnt, nicht angemeldet";
-    case 10: return "interner Fehler der Klimaanlage";
-    case 20: return "anderes Anmeldeformat nötig";
-    case 99: return "keine Bestätigung vom Innengerät";
-    case 429: return "zu viele Anfragen";
-    default: return "Antwort " + std::to_string(result);
+    case 12: return tr("abgelehnt, gerade gesperrt");
+    case 2: return command == "updateAccountInfo" ? tr("alle vier Anmeldeplätze belegt") : tr("abgelehnt, nicht angemeldet");
+    case 10: return tr("interner Fehler der Klimaanlage");
+    case 20: return tr("anderes Anmeldeformat nötig");
+    case 99: return tr("keine Bestätigung vom Innengerät");
+    case 429: return tr("zu viele Anfragen");
+    default: return tr("Antwort ") + std::to_string(result);
   }
 }
 

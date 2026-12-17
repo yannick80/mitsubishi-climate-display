@@ -14,6 +14,7 @@ substitutions:
   name: klima-display
   friendly_name: Klima Display
   timezone: Europe/Berlin
+  language: de                # de or en until someone picks one on the display (Einrichtung)
   flip_180: "false"           # "true": everything turned by 180° (USB-C on the left)
   brightness: "90"            # backlight in % …
   brightness_idle: "35"       # … and after idle_after without a touch

@@ -16,7 +16,7 @@ font:
     id: f_dec
     size: 64
     bpp: 4
-    glyphs: ",0123456789"
+    glyphs: ",.0123456789"
   - file: { type: gfonts, family: Inter, weight: 300 }
     id: f_unit
     size: 36
@@ -26,7 +26,7 @@ font:
     id: f_set
     size: 30
     bpp: 4
-    glyphs: " 0123456789,–°C"
+    glyphs: " 0123456789,.–°C"
   - file: { type: gfonts, family: Inter, weight: 500 }
     id: f_clock
     size: 26
@@ -141,16 +141,16 @@ script:
           if (ok && st.compressor) add("\U000F1A43");
           add(ok ? "\U000F05A9" : "\U000F05AA");
           text(id(m_icons), icons);
-          text(id(m_outdoor), ok && !std::isnan(st.outdoor) ? "außen " + num(st.outdoor) + "°" : "");
+          text(id(m_outdoor), ok && !std::isnan(st.outdoor) ? tr("außen ") + num(st.outdoor) + "°" : "");
 
           const auto &mi = mode_info(w.mode);
           const bool on = ok && w.power;
           text(id(m_mode_icon), mi.icon);
           color(id(m_mode_icon), !ok ? DIM : changed(w.mode != st.s.mode) ? WANTED : on ? mi.color : MUTED);
-          std::string label = !unit->configured() ? "NICHT EINGERICHTET"
-                              : !ok              ? (unit->error().empty() ? "VERBINDE …" : "GETRENNT")
-                              : !w.power         ? "AUS"
-                                                 : mi.label;
+          std::string label = tr(!unit->configured() ? "NICHT EINGERICHTET"
+                                 : !ok              ? (unit->error().empty() ? "VERBINDE …" : "GETRENNT")
+                                 : !w.power         ? "AUS"
+                                                    : mi.label);
           text(id(m_mode_text), label);
           color(id(m_mode_text), !ok ? WARN : changed(w.power != st.s.power || w.mode != st.s.mode) ? WANTED
                                  : on ? mi.color : MUTED);
@@ -163,7 +163,7 @@ script:
           } else {
             const int tenths = (int) std::lround(std::fabs(t) * 10.0f);
             text(id(m_int), std::to_string(tenths / 10));
-            text(id(m_dec), "," + std::to_string(tenths % 10));
+            text(id(m_dec), std::string(1, mhi::decimal_point()) + std::to_string(tenths % 10));
           }
           lv_obj_align_to(id(m_dec), id(m_int), LV_ALIGN_OUT_RIGHT_BOTTOM, 0, -26);
           lv_obj_align_to(id(m_unit), id(m_int), LV_ALIGN_OUT_RIGHT_TOP, 8, 26);
@@ -192,6 +192,9 @@ script:
           color(id(m_note), ok ? BAD : MUTED);
           color(id(m_power), on ? TEXT : MUTED);
 
+          text(id(m_key_fan), tr("LÜFTER"));
+          text(id(m_key_menu), tr("MENÜ"));
+
           // notice on top, e.g. "Nicht übernommen"
           const std::string n = unit->notice();
           text(id(notice_text), n);
@@ -199,12 +202,21 @@ script:
 
           // ---- menu page
           if (id(on_main_page)) return;
+          text(id(mn_title), tr("Einstellungen"));
+          text(id(mn_power_name), tr("Klimaanlage"));
+          text(id(mn_power_switch), tr("Umschalten"));
+          text(id(mn_mode_title), tr("Betriebsart"));
+          text(id(mn_fan_name), tr("Ventilator"));
+          text(id(mn_ud_name), tr("Vert. Lamelle"));
+          text(id(mn_lr_name), tr("Hor. Lamelle"));
+          text(id(mn_setup), tr("Einrichtung (WLAN, Klimaanlage)"));
           lv_obj_t *modes[] = {id(mn_mode0), id(mn_mode1), id(mn_mode2), id(mn_mode3), id(mn_mode4)};
           for (int i = 0; i < 5; i++) {
             const bool sel = ok && w.mode == MODES[i].mode;
             background(modes[i], sel ? (changed(w.mode != st.s.mode) ? 0x5A4A1A : CARD_ON) : CARD);
             color(lv_obj_get_child(modes[i], 0), sel ? MODES[i].color : MUTED);
             color(lv_obj_get_child(modes[i], 1), sel ? TEXT : MUTED);
+            text(lv_obj_get_child(modes[i], 1), tr(MODES[i].name));
           }
           text(id(mn_fan), ok ? fan_name(w.fan) : "–");
           color(id(mn_fan), changed(w.fan != st.s.fan) ? WANTED : TEXT);
@@ -214,18 +226,19 @@ script:
           color(id(mn_lr), changed(w.vane_lr != st.s.vane_lr) ? WANTED : w.entrust ? MUTED : TEXT);
           if (lv_obj_has_state(id(mn_3d), LV_STATE_CHECKED) != (ok && w.entrust))
             lv_obj_set_state(id(mn_3d), LV_STATE_CHECKED, ok && w.entrust);
-          text(id(mn_power), ok && w.power ? "Ein" : "Aus");
+          text(id(mn_power), tr(ok && w.power ? "Ein" : "Aus"));
           color(id(mn_power), changed(w.power != st.s.power) ? WANTED : TEXT);
           if (!ok) {
-            text(id(mn_info1), unit->configured() ? "Nicht verbunden" : "Nicht eingerichtet");
+            text(id(mn_info1), tr(unit->configured() ? "Nicht verbunden" : "Nicht eingerichtet"));
             text(id(mn_info2), unit->error());
             text(id(mn_info3), "");
           } else {
-            text(id(mn_info1), "Innen " + temp(st.indoor) + " · Außen " + temp(st.outdoor));
-            text(id(mn_info2), std::string("Kompressor ") + (st.defrost ? "taut ab" : st.compressor ? "läuft" : "steht") +
-                                   (std::isnan(st.energy) ? "" : " · Energie " + num(st.energy, 2) + " kWh"));
-            text(id(mn_info3), (st.error == "00" ? std::string("Keine Störung") : "Störung " + st.error) + " · " +
-                                   unit->host());
+            text(id(mn_info1), tr("Innen ") + temp(st.indoor) + tr(" · Außen ") + temp(st.outdoor));
+            text(id(mn_info2), std::string(tr("Kompressor ")) +
+                                   tr(st.defrost ? "taut ab" : st.compressor ? "läuft" : "steht") +
+                                   (std::isnan(st.energy) ? "" : tr(" · Energie ") + num(st.energy, 2) + " kWh"));
+            text(id(mn_info3), (st.error == "00" ? std::string(tr("Keine Störung")) : tr("Störung ") + st.error) +
+                                   " · " + unit->host());
           }
           color(id(mn_info3), ok && st.error != "00" ? BAD : MUTED);
 
@@ -314,7 +327,7 @@ lvgl:
               - script.execute: update_ui
             widgets:
               - label: { text: "\U000F0210", text_font: f_icon_key, text_color: 0x8A8A8F, align: TOP_MID, y: 4 }
-              - label: { text: "LÜFTER", text_font: f_tiny, text_color: 0x8A8A8F, align: BOTTOM_MID, y: -6 }
+              - label: { id: m_key_fan, text: "LÜFTER", text_font: f_tiny, text_color: 0x8A8A8F, align: BOTTOM_MID, y: -6 }
         - button:
             styles: key
             pressed: { bg_color: 0x2A2A2E, bg_opa: COVER }
@@ -366,7 +379,7 @@ lvgl:
               - script.execute: show_menu_page
             widgets:
               - label: { text: "\U000F035C", text_font: f_icon_key, text_color: 0x8A8A8F, align: TOP_MID, y: 4 }
-              - label: { text: "MENÜ", text_font: f_tiny, text_color: 0x8A8A8F, align: BOTTOM_MID, y: -6 }
+              - label: { id: m_key_menu, text: "MENÜ", text_font: f_tiny, text_color: 0x8A8A8F, align: BOTTOM_MID, y: -6 }
 
     - id: menu_page
       bg_color: 0x0E0E10
@@ -383,7 +396,7 @@ lvgl:
               - script.execute: show_main_page
             widgets:
               - label: { text: "\U000F004D", text_font: f_icon, align: CENTER }
-        - label: { text: "Einstellungen", text_font: f_title, x: 78, y: 11 }
+        - label: { id: mn_title, text: "Einstellungen", text_font: f_title, x: 78, y: 11 }
         - obj:
             styles: plain
             x: 0
@@ -402,7 +415,7 @@ lvgl:
                   height: 58
                   scrollable: false
                   widgets:
-                    - label: { text: "Klimaanlage", align: LEFT_MID, x: 16 }
+                    - label: { id: mn_power_name, text: "Klimaanlage", align: LEFT_MID, x: 16 }
                     - label: { id: mn_power, text: "", text_font: f_title, align: RIGHT_MID, x: -128 }
                     - button:
                         align: RIGHT_MID
@@ -416,10 +429,10 @@ lvgl:
                           - lambda: id(ac)->set_power(!id(ac)->shown().power);
                           - script.execute: update_ui
                         widgets:
-                          - label: { text: "Umschalten", text_font: f_tiny, align: CENTER }
+                          - label: { id: mn_power_switch, text: "Umschalten", text_font: f_tiny, align: CENTER }
 
               # ---- operating mode
-              - label: { text: "Betriebsart", text_font: f_small, text_color: 0x8A8A8F, x: 16, y: 70 }
+              - label: { id: mn_mode_title, text: "Betriebsart", text_font: f_small, text_color: 0x8A8A8F, x: 16, y: 70 }
               - button: &mode_button
                   id: mn_mode0
                   styles: pick
@@ -483,7 +496,7 @@ lvgl:
                   height: 58
                   scrollable: false
                   widgets:
-                    - label: { text: "Ventilator", align: LEFT_MID, x: 16 }
+                    - label: { id: mn_fan_name, text: "Ventilator", align: LEFT_MID, x: 16 }
                     - button:
                         x: 196
                         y: 6
@@ -515,7 +528,7 @@ lvgl:
                   <<: *picker
                   y: 260
                   widgets:
-                    - label: { text: "Vert. Lamelle", align: LEFT_MID, x: 16 }
+                    - label: { id: mn_ud_name, text: "Vert. Lamelle", align: LEFT_MID, x: 16 }
                     - button:
                         x: 196
                         y: 6
@@ -547,7 +560,7 @@ lvgl:
                   <<: *picker
                   y: 326
                   widgets:
-                    - label: { text: "Hor. Lamelle", align: LEFT_MID, x: 16 }
+                    - label: { id: mn_lr_name, text: "Hor. Lamelle", align: LEFT_MID, x: 16 }
                     - button:
                         x: 196
                         y: 6
@@ -619,6 +632,6 @@ lvgl:
                   on_click:
                     - script.execute: show_setup_page
                   widgets:
-                    - label: { text: "Einrichtung (WLAN, Klimaanlage)", align: LEFT_MID, x: 16 }
+                    - label: { id: mn_setup, text: "Einrichtung (WLAN, Klimaanlage)", align: LEFT_MID, x: 16 }
                     - label: { text: "\U000F0142", text_font: f_icon, text_color: 0x8A8A8F, align: RIGHT_MID, x: -12 }
               - obj: { styles: plain, x: 0, y: 622, width: 10, height: 16 }
