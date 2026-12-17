@@ -12,6 +12,17 @@ $CXX $FLAGS tests/test_core.cpp $C/protocol.cpp $C/tables.cpp $C/i18n.cpp -o "$O
 "$OUT/test_core"
 $CXX $FLAGS tools/livecheck.cpp $C/protocol.cpp $C/tables.cpp $C/i18n.cpp $C/client.cpp $C/transport_posix.cpp -o "$OUT/livecheck"
 
+# Until the simulation listens (its first line), at most 15 s: a fixed second was too short
+# for a cold Python start on the CI runner.
+wait_device() {
+  n=0
+  until grep -q "fake aircon on" "$1" 2>/dev/null; do
+    n=$((n + 1))
+    [ $n -le 150 ] || { echo "the simulation did not start:"; cat "$1"; return 1; }
+    sleep 0.1
+  done
+}
+
 fails=0
 run() {  # name, device mode, seconds, set, expected text …
   name=$1 mode=$2 seconds=$3 set=$4
@@ -21,8 +32,8 @@ run() {  # name, device mode, seconds, set, expected text …
   else
     python3 tests/fake_aircon.py 16443 $mode > "$OUT/device.log" 2>&1 &
     pid=$!
+    wait_device "$OUT/device.log" || { fails=1; kill $pid 2>/dev/null; return; }
   fi
-  sleep 1
   AC_HOST=127.0.0.1 AC_PORT=16443 AC_SECONDS=$seconds AC_SET=$set AC_SET2=${SET2:-} "$OUT/livecheck" > "$OUT/client.log" 2>&1 || true
   [ -z "$pid" ] || { kill $pid 2>/dev/null; wait $pid 2>/dev/null || true; }
   cat "$OUT/device.log" >> "$OUT/client.log"
