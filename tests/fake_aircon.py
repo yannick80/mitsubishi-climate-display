@@ -180,5 +180,7 @@ class Handler(BaseHTTPRequestHandler):
         self.answer(200, out)
 
 
+server = HTTPServer(("127.0.0.1", PORT), Handler)  # listens from here on
+# The test scripts wait for this line: only printed once the port is open.
 print(f"fake aircon on {PORT} mode={MODE or 'normal'}", flush=True)
-HTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+server.serve_forever()

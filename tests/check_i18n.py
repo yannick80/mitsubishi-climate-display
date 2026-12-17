@@ -64,7 +64,7 @@ for path in files:
         for text in literals(arg):
             wanted.setdefault(text, path.relative_to(ROOT))
     # tables translated by name
-    for m in re.finditer(r"\b(?:N|WORDS)\[\] = \{(.*?)\};", src, re.S):
+    for m in re.finditer(r"\b(?:N|WORDS|COUNTRIES)\[\] = \{(.*?)\};", src, re.S):
         for text in literals(m.group(1)):
             wanted.setdefault(text, path.relative_to(ROOT))
     for m in re.finditer(r"\{mhi::Mode::\w+, (\"[^\"]*\"), (\"[^\"]*\")", src):

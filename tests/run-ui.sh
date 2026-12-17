@@ -11,7 +11,12 @@ HOME=$(mktemp -d)   # the settings are stored below it
 export HOME
 python3 "$TESTS/fake_aircon.py" 16443 > "$HOME/device.log" 2>&1 &
 pid=$!
-sleep 1
+n=0  # until the simulation listens (its first line), at most 15 s
+until grep -q "fake aircon on" "$HOME/device.log" 2>/dev/null; do
+  n=$((n + 1))
+  [ $n -le 150 ] || { echo "the simulation did not start:"; cat "$HOME/device.log"; exit 1; }
+  sleep 0.1
+done
 cd "$HOME"
 timeout 120 "$TESTS/$PROGRAM" > "$HOME/log" 2>&1 || true
 kill $pid 2>/dev/null; wait $pid 2>/dev/null || true

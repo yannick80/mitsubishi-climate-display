@@ -11,8 +11,9 @@ substitutions:
   brightness_day: "90"        # backlight in % by day …
   brightness_night: "35"      # … and at night after a touch
   night_by_sun: "false"       # "true": night from sunset to sunrise (needs the location)
-  latitude: NAN               # location for the sun, e.g. 50.11 …
-  longitude: NAN              # … and 8.68 (also entered on the display)
+  timezone: Europe/Berlin     # its city counts for the sun until one is chosen on the display
+  latitude: NAN               # or a place of your own for the sun, e.g. 50.11 …
+  longitude: NAN              # … and 8.68 (usually chosen on the display: country, city)
 
 globals:
   - id: ui_language           # mhi::Language, kept across restarts
@@ -48,6 +49,10 @@ globals:
     type: float
     restore_value: true
     initial_value: ${longitude}
+  - id: cfg_place_city        # ui::places::hash of the chosen city, 0: coordinates or none
+    type: uint32_t
+    restore_value: true
+    initial_value: "0"
 
 font:
   - file: { type: gfonts, family: Nunito, weight: 600 }
@@ -139,6 +144,8 @@ script:
           s.def_by_sun = ${night_by_sun};
           s.latitude = &id(cfg_latitude);
           s.longitude = &id(cfg_longitude);
+          s.place_city = &id(cfg_place_city);
+          s.timezone = "${timezone}";
           s.mode_hours = id(su_mode_hours);
           s.mode_sun = id(su_mode_sun);
           s.sun_times = id(su_sun_times);

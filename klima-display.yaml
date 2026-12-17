@@ -40,6 +40,7 @@ esphome:
   friendly_name: ${friendly_name}
   includes:
     - ui/ui.h
+    - ui/places.h
     - ui/setup.h
   on_boot:
     - priority: -100
@@ -48,8 +49,8 @@ esphome:
         - lambda: |-
             ui::setup.display_changed = []() { id(screen_awake).execute(); };
             ui::setup.place_changed = []() {
-              id(sun_calc).set_latitude(id(cfg_latitude));
-              id(sun_calc).set_longitude(id(cfg_longitude));
+              id(sun_calc).set_latitude(ui::setup.place_lat());   // chosen city, else the timezone's
+              id(sun_calc).set_longitude(ui::setup.place_lon());
             };
             ui::setup.place_changed();
             ui::setup.sun_elevation = []() -> float {
@@ -125,7 +126,8 @@ time:
     timezone: ${timezone}
 
 # Sunrise and sunset, computed on the display. The location is entered on it
-# (Einrichtung → Anzeige → Ort) and handed over at boot and on every change.
+# (Einrichtung → Anzeige → Ort: country, city) or is the timezone's city; it is handed
+# over at boot and on every change.
 sun:
   id: sun_calc
   time_id: clock_time
