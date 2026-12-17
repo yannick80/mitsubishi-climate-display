@@ -110,4 +110,4 @@ The protocol follows [pywfrac](https://github.com/blues-sechseck/pywfrac) and
 (both by jeatheak and blues-sechseck, MIT License). `protocol.cpp` and `tables.cpp` are ported
 from pywfrac.
 
-MIT License, see [LICENSE](LICENSE). Not affiliated with Mitsubishi Heavy Industries.
+MIT License, see [LICENSE](LICENSE) and [NOTICE](NOTICE). Not affiliated with Mitsubishi Heavy Industries.
