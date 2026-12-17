@@ -5,7 +5,7 @@ set -eu
 cd "$(dirname "$0")"
 esphome compile ui-test.yaml > .esphome-ui.log 2>&1 || { grep -E " error|Error" .esphome-ui.log | head -40; exit 1; }
 rm -f .esphome-ui.log
-PROGRAM=$(find .esphome/build/klima-ui-test -type f \( -name program -o -name klima-ui-test \) -perm +111 | head -1)
+PROGRAM=$(find .esphome/build/klima-ui-test -type f \( -name program -o -name klima-ui-test \) -perm -u+x | head -1)
 TESTS=$(pwd)
 HOME=$(mktemp -d)   # the settings are stored below it
 export HOME

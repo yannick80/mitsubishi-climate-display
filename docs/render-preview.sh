@@ -8,7 +8,7 @@ rm -f .esphome-preview.log
 SNAP=.esphome/snapshots/klima-preview
 rm -f "$SNAP"/*.bmp
 BUILD=.esphome/build/klima-preview
-PROGRAM=$(find "$BUILD" -type f \( -name program -o -name klima-preview \) -perm +111 | head -1)
+PROGRAM=$(find "$BUILD" -type f \( -name program -o -name klima-preview \) -perm -u+x | head -1)
 timeout 60 "$PROGRAM" > /dev/null 2>&1 || true
 for page in setup-start setup-unit setup-address off heating cooling fault menu menu-cooling; do
   sips -s format png "$SNAP/$page.bmp" --out "preview-$page.png" > /dev/null

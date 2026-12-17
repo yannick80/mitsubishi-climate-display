@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 4 * * 1"   # weekly: catches ESPHome breaking changes
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    name: Protocol and client tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      # unit tests, then the client against the simulated air conditioner
+      - run: sh tests/run.sh
+
+  ui:
+    name: UI test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: sudo apt-get update && sudo apt-get install -y libsdl2-dev
+      - run: pip install esphome
+      # the real user interface (host platform, headless SDL) against the simulation
+      - run: sh tests/run-ui.sh
+
+  esp32:
+    name: ESP32 build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install esphome
+      - uses: actions/cache@v5
+        with:
+          path: ~/.platformio
+          key: platformio-${{ runner.os }}-${{ hashFiles('klima-display.yaml') }}
+          restore-keys: platformio-${{ runner.os }}-
+      - run: cp secrets.yaml.example secrets.yaml
+      - run: cp klima.local.yaml.example klima.local.yaml
+      - run: esphome compile klima.local.yaml
