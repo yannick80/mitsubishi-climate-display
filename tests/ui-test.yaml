@@ -98,6 +98,39 @@ esphome:
                check(label(lv_obj_get_child(id(mn_mode4), 1)) == "Dry", "mode button " + label(lv_obj_get_child(id(mn_mode4), 1)));
                check(label(id(mn_info2)).rfind("Compressor ", 0) == 0, label(id(mn_info2)));
              }, 3000},
+            {"display settings", yes, []() { id(show_setup_page).execute(); }, 1000},
+            {"display row", []() { return ui::setup.step() == ui::Setup::HOME; }, []() {
+               ui::setup.tick();
+               check(label(id(su_home_display)) == "Night 22–6 · 90 % / 35 %", "row " + label(id(su_home_display)));
+               static int applied = 0;
+               ui::setup.display_changed = []() { applied++; };
+               ui::setup.go(ui::Setup::DISPLAY);
+               ui::setup.tick();
+               check(label(id(su_title)) == "Display" && label(id(su_night_title)) == "Night mode", "page " + label(id(su_title)));
+               check(lv_roller_get_selected(id(su_night_from)->obj) == 22 && lv_roller_get_selected(id(su_night_to)->obj) == 6,
+                     "rollers show 22 and 6");
+               check(lv_slider_get_value(id(su_day_slider)) == 90 && label(id(su_night_pct)) == "35 %", "sliders 90 / 35 %");
+               // as a finger would: roller to 21, night slider to 20
+               lv_roller_set_selected(id(su_night_from)->obj, 21, LV_ANIM_OFF);
+               lv_obj_send_event(id(su_night_from)->obj, LV_EVENT_VALUE_CHANGED, nullptr);
+               lv_slider_set_value(id(su_night_slider), 20, LV_ANIM_OFF);
+               lv_obj_send_event(id(su_night_slider), LV_EVENT_VALUE_CHANGED, nullptr);
+               lv_obj_send_event(id(su_night_slider), LV_EVENT_RELEASED, nullptr);
+               check(id(cfg_night_from) == 21 && id(cfg_bri_night) == 20, "stored: night from 21, night 20 %");
+               check(label(id(su_night_pct)) == "20 %", "dragged: " + label(id(su_night_pct)));
+               check(applied == 2, "applied twice: " + std::to_string(applied));
+               check(ui::setup.is_night(true, 21) && ui::setup.is_night(true, 3) && !ui::setup.is_night(true, 6) &&
+                     !ui::setup.is_night(true, 12) && !ui::setup.is_night(false, 23), "night 21–6, not without a time");
+               check(std::fabs(ui::setup.level(true, 23) - 0.20f) < 0.001f && std::fabs(ui::setup.level(true, 12) - 0.90f) < 0.001f,
+                     "levels 20 % at night, 90 % by day");
+               ui::setup.set_night(true, 5);
+               ui::setup.set_night(false, 5);
+               check(!ui::setup.is_night(true, 5) && !ui::setup.is_night(true, 23), "same hour twice: no night");
+               click(id(su_defaults));
+               check(id(cfg_night_from) == 22 && id(cfg_night_to) == 6 && id(cfg_bri_day) == 90 && id(cfg_bri_night) == 35,
+                     "defaults back");
+               check(lv_roller_get_selected(id(su_night_from)->obj) == 22, "roller back to 22");
+             }, 3000},
           };
           (void) yes;
 

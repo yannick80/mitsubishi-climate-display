@@ -16,11 +16,12 @@ substitutions:
   timezone: Europe/Berlin
   language: de                # de or en until someone picks one on the display (Einrichtung)
   flip_180: "false"           # "true": everything turned by 180° (USB-C on the left)
-  brightness: "90"            # backlight in % …
-  brightness_idle: "35"       # … and after idle_after without a touch
-  idle_after: 2min
-  night_from: "22"            # dark from 22:00 …
-  night_to: "6"               # … until 06:00; a touch wakes it. Same hour twice: never
+  # Defaults of Einrichtung → Anzeige (changed on the display, kept there):
+  night_from: "22"            # night from 22:00 …
+  night_to: "6"               # … until 06:00. Same hour twice: no night
+  brightness_day: "90"        # backlight in % by day …
+  brightness_night: "35"      # … and at night after a touch
+  idle_after: 2min            # without a touch: back to the overview, at night dark
 
 packages:
   ui: !include ui/ui.yaml
@@ -44,6 +45,14 @@ esphome:
     - priority: -100
       then:
         - script.execute: build_setup
+        - lambda: |-
+            ui::setup.display_changed = []() { id(screen_awake).execute(); };
+            ui::setup.show_brightness = [](int pct) {  // while a slider is dragged
+              auto call = id(backlight).turn_on();
+              call.set_brightness(pct / 100.0f);
+              call.set_transition_length(0);
+              call.perform();
+            };
         - script.execute: screen_awake
   platformio_options:
     board_build.flash_mode: dio
@@ -182,21 +191,25 @@ lvgl:
   touchscreens: [touch]
 
 # --------------------------------------------------------------- backlight --
+# Day: the day brightness. Night (the hours from Einrichtung → Anzeige): a touch lights
+# the screen at the night brightness, after ${idle_after} without one it goes dark.
+# The values are set on the display; the substitutions above are only the defaults.
 script:
-  - id: screen_awake
+  - id: screen_awake          # the level of this hour, now (touch, new settings, hour change)
     then:
-      - if:
-          condition:
-            lambda: return !id(backlight).remote_values.is_on() || id(backlight).remote_values.get_brightness() < ${brightness} / 100.0f - 0.01f;
-          then:
-            - light.turn_on:
-                id: backlight
-                brightness: ${brightness}%
+      - lambda: |-
+          const auto now = id(clock_time).now();
+          const float level = ui::setup.level(now.is_valid(), now.hour);
+          auto &v = id(backlight).remote_values;
+          if (v.is_on() && std::fabs(v.get_brightness() - level) < 0.01f) return;
+          auto call = id(backlight).turn_on();
+          call.set_brightness(level);
+          call.perform();
 
 interval:
-  # After a while without a touch: back to the overview, dimmed, at night dark.
   - interval: 5s
     then:
+      # After a while without a touch: back to the overview; at night dark.
       - if:
           condition:
             - lvgl.is_idle:
@@ -213,17 +226,17 @@ interval:
                 condition:
                   lambda: |-
                     const auto now = id(clock_time).now();
-                    const int from = ${night_from}, to = ${night_to};
-                    if (!now.is_valid() || from == to) return false;
-                    return from < to ? now.hour >= from && now.hour < to : now.hour >= from || now.hour < to;
+                    return ui::setup.is_night(now.is_valid(), now.hour);
                 then:
                   - light.turn_off: backlight
-                else:
-                  - if:
-                      condition:
-                        lambda: return id(backlight).remote_values.get_brightness() > ${brightness_idle} / 100.0f + 0.01f;
-                      then:
-                        - light.turn_on:
-                            id: backlight
-                            brightness: ${brightness_idle}%
-                            transition_length: 2s
+      # The level of the hour: the night begins or ends while the screen is on, or
+      # the morning came while it was dark.
+      - if:
+          condition:
+            lambda: |-
+              const auto now = id(clock_time).now();
+              auto &v = id(backlight).remote_values;
+              if (!v.is_on()) return !ui::setup.is_night(now.is_valid(), now.hour);
+              return std::fabs(v.get_brightness() - ui::setup.level(now.is_valid(), now.hour)) > 0.01f;
+          then:
+            - script.execute: screen_awake

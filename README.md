@@ -19,9 +19,9 @@ with the `language` substitution before flashing).
 |---|---|---|---|
 | ![](docs/preview-menu.png) | ![](docs/preview-menu-cooling.png) | ![](docs/preview-setup-start.png) | ![](docs/preview-setup-unit.png) |
 
-| English | Settings | Setup |
-|---|---|---|
-| ![](docs/preview-en-heating.png) | ![](docs/preview-en-menu.png) | ![](docs/preview-en-setup-start.png) |
+| English | Settings | Setup | Display |
+|---|---|---|---|
+| ![](docs/preview-en-heating.png) | ![](docs/preview-en-menu.png) | ![](docs/preview-en-setup-start.png) | ![](docs/preview-en-setup-display.png) |
 
 (Preview images with made-up values.)
 
@@ -48,7 +48,13 @@ The setup opens by itself on first start, later via *Menu → Setup*.
 1. Tap **Wi-Fi**, choose the network (2.4 GHz), enter the password.
 2. Tap **Air conditioner**: the display lists the WF-RAC modules on the network (mDNS). The app
    shows the end of the module id (e.g. "-e4-f5"). If it does not appear: "Enter IP address …".
-3. **Language**: tap to switch between Deutsch and English. The choice is kept.
+3. **Display**: night mode hours (from, to) and the brightness by day and at night, as on the
+   kids display. By day the screen stays at the day brightness; at night a touch lights it at the
+   night brightness and it goes dark again after 2 minutes without one. Same hour twice: no
+   night. *Defaults* brings back the values of the build.
+4. **Language**: tap to switch between Deutsch and English.
+
+All of it is kept across restarts.
 
 New settings only take effect once the air conditioner answers with them; otherwise the old ones
 stay. If the module later gets another address, the display finds it again by its id.
@@ -76,7 +82,7 @@ for Home Assistant can keep running. Good to know:
 
 1. Copy `secrets.yaml.example` to `secrets.yaml` and choose an OTA password.
 2. Copy `klima.local.yaml.example` to `klima.local.yaml`. Options are listed at the top of
-   `klima-display.yaml` (rotation, brightness, night hours).
+   `klima-display.yaml` (rotation, language, defaults for night hours and brightness).
 3. The first time over USB: `esphome run klima.local.yaml`; after that over Wi-Fi.
 
 **Security:** built `.bin` files contain the OTA password but no Wi-Fi credentials. The Wi-Fi
@@ -111,7 +117,7 @@ sh tests/run-ui.sh
 client against the simulation `tests/fake_aircon.py` (account V1/V2, firmware update, write lock,
 full slots, no device).
 `run-ui.sh`: the real user interface on the desktop against the simulation (setup by IP, keys,
-menu, English). `sh docs/render-preview.sh` renders the preview images.
+menu, English, display settings). `sh docs/render-preview.sh` renders the preview images.
 
 ## Credits and license
 

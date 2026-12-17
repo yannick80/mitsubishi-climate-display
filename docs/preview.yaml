@@ -12,7 +12,11 @@ esphome:
       - delay: 1s
       - script.execute: build_setup        # opens the setup: nothing is stored
       - delay: 500ms
-      - lambda: id(lcd).take_snapshot("setup-start.bmp");
+      - lambda: |-
+          id(lcd).take_snapshot("setup-start.bmp");
+          ui::setup.go(ui::Setup::DISPLAY);
+      - delay: 1s
+      - lambda: id(lcd).take_snapshot("setup-display.bmp");
       - lambda: |-
           id(ac).demo_found({{"a0b1c2d3e4f5", "192.168.1.50"}, {"a0b1c2d3e4f6", "192.168.1.51"}});
           ui::setup.go(ui::Setup::UNIT_LIST);
@@ -61,6 +65,10 @@ esphome:
       - delay: 1s
       - lambda: |-
           id(lcd).take_snapshot("en-setup-start.bmp");
+          ui::setup.go(ui::Setup::DISPLAY);
+      - delay: 1s
+      - lambda: |-
+          id(lcd).take_snapshot("en-setup-display.bmp");
           exit(0);
 
 host:
