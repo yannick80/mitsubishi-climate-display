@@ -19,3 +19,6 @@
   is: the same Guition board may run other firmware.
 - Never claim "tested on the device" when only the host tests, the preview or a compile ran.
 - ESP-IDF defines `PENDING`: no such name in `ui::` (it is `WANTED`).
+- Every text a person may see is written in German and goes through `tr()`; add its English to
+  `components/mhi_aircon/i18n.cpp` (tests/check_i18n.py fails otherwise). Fixed labels in YAML get
+  an id and their text from `update_ui` / `Setup::tick`. Fonts with a glyph list need `,` and `.`.

@@ -1,4 +1,5 @@
 #include "wifi_setup.h"
+#include "esphome/components/mhi_aircon/i18n.h"
 
 #include <algorithm>
 #include <cstring>
@@ -18,7 +19,7 @@ static const uint32_t SCAN_EVERY_MS = 8000;
 static const uint32_t TRIAL_MS = 45000;
 
 void WifiSetup::cancel_trial() {
-  if (this->trial_ == Trial::RUNNING) this->end_trial_("abgebrochen");
+  if (this->trial_ == Trial::RUNNING) this->end_trial_(mhi::tr("abgebrochen"));
   this->trial_ = Trial::NONE;
 }
 
@@ -149,9 +150,9 @@ void WifiSetup::loop() {
     this->trial_ = Trial::OK;
     ESP_LOGI(TAG, "Wi-Fi stored");
   } else if (this->rejected_ >= 2) {  // once can be bad luck
-    this->end_trial_("Passwort abgelehnt");
+    this->end_trial_(mhi::tr("Passwort abgelehnt"));
   } else if (now - this->trial_since_ > TRIAL_MS) {
-    this->end_trial_(this->not_found_ ? "Netz nicht gefunden (nur 2,4 GHz)" : "keine Verbindung");
+    this->end_trial_(this->not_found_ ? mhi::tr("Netz nicht gefunden (nur 2,4 GHz)") : mhi::tr("keine Verbindung"));
   }
 }
 
@@ -197,7 +198,7 @@ void WifiSetup::try_out(const std::string &ssid, const std::string &password) {
 void WifiSetup::loop() {
   if (this->trial_ != Trial::RUNNING || millis() - this->trial_since_ < 1500) return;
   if (this->trial_password_ == "falsches") {
-    this->end_trial_("Passwort abgelehnt");
+    this->end_trial_(mhi::tr("Passwort abgelehnt"));
   } else {
     this->demo_ssid_ = this->trial_ssid_;
     this->trial_ = Trial::OK;

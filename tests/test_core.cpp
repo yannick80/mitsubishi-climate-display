@@ -2,7 +2,9 @@
 // (2026-12-16, WF-RAC-HTTPS 025/200) and the rules of pywfrac.
 #include <cstdio>
 #include <cstring>
+#include <string>
 
+#include "../components/mhi_aircon/i18n.h"
 #include "../components/mhi_aircon/protocol.h"
 
 using namespace mhi;
@@ -182,12 +184,26 @@ static void test_json() {
   CHECK(refused(12) && refused(1) && !refused(2));
 }
 
+static void test_language() {
+  CHECK(!english() && decimal_point() == ',');
+  CHECK(describe("updateAccountInfo", 2) == "alle vier Anmeldeplätze belegt");
+  language = ENGLISH;
+  CHECK(english() && decimal_point() == '.');
+  CHECK(describe("updateAccountInfo", 2) == "all four account slots taken");
+  CHECK(describe("setAirconStat", 777) == "answer 777");
+  CHECK(std::string(tr("Gesperrt, gleich neuer Versuch")) == "Locked, trying again shortly");
+  CHECK(std::string(tr("kein Eintrag")) == "kein Eintrag");  // no entry: the German stays
+  language = GERMAN;
+  CHECK(std::string(tr("Gesperrt, gleich neuer Versuch")) == "Gesperrt, gleich neuer Versuch");
+}
+
 int main() {
   test_crc_and_base64();
   test_decode();
   test_errors();
   test_encode();
   test_json();
+  test_language();
   printf("%d checks, %d failed\n", checks, failures);
   return failures ? 1 : 0;
 }

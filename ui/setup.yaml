@@ -4,6 +4,15 @@
 #  Needs from outside: the components `ac` and `wlan`, ui/ui.yaml.
 # =============================================================================
 
+substitutions:
+  language: de                # until someone picks one on the display: de or en
+
+globals:
+  - id: ui_language           # mhi::Language, kept across restarts
+    type: uint8_t
+    restore_value: true
+    initial_value: 'std::string("${language}") == "en" ? 1 : 0'
+
 font:
   - file: { type: gfonts, family: Nunito, weight: 600 }
     id: f_key
@@ -52,6 +61,7 @@ script:
   - id: build_setup         # once, after LVGL is up
     then:
       - lambda: |-
+          mhi::language = id(ui_language) == mhi::ENGLISH ? mhi::ENGLISH : mhi::GERMAN;
           auto &s = ui::setup;
           s.wifi = id(wlan);
           s.ac = id(ac);
@@ -59,6 +69,15 @@ script:
           s.home = id(su_home);
           s.home_wifi = id(su_home_wifi);
           s.home_unit = id(su_home_unit);
+          s.home_wifi_title = id(su_home_wifi_title);
+          s.home_unit_title = id(su_home_unit_title);
+          s.home_language_title = id(su_home_language_title);
+          s.home_language = id(su_home_language);
+          s.home_help = id(su_home_help);
+          s.set_language = [](mhi::Language l) {
+            id(ui_language) = l;
+            id(update_ui).execute();
+          };
           s.list = id(su_list);
           s.rows = id(su_rows);
           s.list_hint = id(su_list_hint);
@@ -126,7 +145,7 @@ lvgl:
                     - lambda: ui::setup.go(ui::Setup::WIFI_LIST);
                   widgets:
                     - label: { text: "\U000F0928", text_font: f_icon_setup, text_color: 0x9A9AA0, align: LEFT_MID, x: 18 }
-                    - label: { text: "WLAN", text_font: f_title, align: TOP_LEFT, x: 66, y: 16 }
+                    - label: { id: su_home_wifi_title, text: "WLAN", text_font: f_title, align: TOP_LEFT, x: 66, y: 16 }
                     - label: { id: su_home_wifi, text: "", text_font: f_small, align: TOP_LEFT, x: 66, y: 52, width: 340, height: 22, long_mode: DOT }
                     - label: { text: "\U000F0142", text_font: f_icon_setup, text_color: 0x9A9AA0, align: RIGHT_MID, x: -12 }
               - button:
@@ -139,15 +158,27 @@ lvgl:
                     - lambda: ui::setup.go(ui::Setup::UNIT_LIST);
                   widgets:
                     - label: { text: "\U000F001B", text_font: f_icon_setup, text_color: 0x9A9AA0, align: LEFT_MID, x: 18 }
-                    - label: { text: "Klimaanlage", text_font: f_title, align: TOP_LEFT, x: 66, y: 16 }
+                    - label: { id: su_home_unit_title, text: "Klimaanlage", text_font: f_title, align: TOP_LEFT, x: 66, y: 16 }
                     - label: { id: su_home_unit, text: "", text_font: f_small, align: TOP_LEFT, x: 66, y: 52, width: 340, height: 22, long_mode: DOT }
                     - label: { text: "\U000F0142", text_font: f_icon_setup, text_color: 0x9A9AA0, align: RIGHT_MID, x: -12 }
+              - button:
+                  x: 12
+                  y: 216
+                  width: 456
+                  height: 58
+                  styles: pick
+                  on_click:
+                    - lambda: ui::setup.toggle_language();
+                  widgets:
+                    - label: { id: su_home_language_title, text: "", align: LEFT_MID, x: 16 }
+                    - label: { id: su_home_language, text: "", text_font: f_title, align: RIGHT_MID, x: -16 }
               - label:
-                  text: "Du brauchst das WLAN-Passwort. Die Klimaanlage (WLAN-Modul WF-RAC) sucht das Display im WLAN; findet es sie nicht, gibst du ihre IP-Adresse ein.\n\nNeue Angaben gelten erst, wenn die Verbindung damit klappt."
+                  id: su_home_help
+                  text: ""
                   text_font: f_small
                   text_color: 0x9A9AA0
                   x: 16
-                  y: 224
+                  y: 290
                   width: 448
 
         # ---- networks or devices

@@ -69,6 +69,35 @@ esphome:
                const auto &s = id(ac).state().s;
                check(s.vane_ud == 3 && !s.entrust, "vertical vane 3, 3D auto off");
              }, 15000},
+            {"setup for the language", yes, []() {
+               check(id(ui_language) == 0 && !mhi::english(), "German at first");
+               id(show_setup_page).execute();
+             }, 1000},
+            {"English", []() { return ui::setup.step() == ui::Setup::HOME; }, []() {
+               ui::setup.toggle_language();
+               check(id(ui_language) == 1 && mhi::english(), "switched to English, stored");
+               check(label(id(su_title)) == "Setup", "title " + label(id(su_title)));
+               check(label(id(su_home_language)) == "English", "language row " + label(id(su_home_language)));
+               check(label(id(su_home_unit_title)) == "Air conditioner", "row " + label(id(su_home_unit_title)));
+               id(show_main_page).execute();
+             }, 3000},
+            {"main page in English", []() { return id(on_main_page); }, []() {
+               id(update_ui).execute();
+               check(label(id(m_mode_text)) == "HEAT", "mode " + label(id(m_mode_text)));
+               check(label(id(m_set)) == "24.0°C", "setpoint " + label(id(m_set)));
+               check(label(id(m_dec)) == ".7", "room decimals " + label(id(m_dec)));
+               check(label(id(m_outdoor)) == "outside 10.0°", label(id(m_outdoor)));
+               check(label(id(m_key_fan)) == "FAN" && label(id(m_key_menu)) == "MENU", "keys " + label(id(m_key_fan)));
+               id(show_menu_page).execute();
+             }, 3000},
+            {"menu in English", []() { return !id(on_main_page); }, []() {
+               id(update_ui).execute();
+               check(label(id(mn_title)) == "Settings", "title " + label(id(mn_title)));
+               check(label(id(mn_fan)) == "Speed 2", "fan " + label(id(mn_fan)));
+               check(label(id(mn_ud)) == "Lower middle", "vane " + label(id(mn_ud)));
+               check(label(lv_obj_get_child(id(mn_mode4), 1)) == "Dry", "mode button " + label(lv_obj_get_child(id(mn_mode4), 1)));
+               check(label(id(mn_info2)).rfind("Compressor ", 0) == 0, label(id(mn_info2)));
+             }, 3000},
           };
           (void) yes;
 

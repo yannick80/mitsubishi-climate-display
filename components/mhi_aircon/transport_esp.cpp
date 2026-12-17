@@ -1,6 +1,7 @@
 // ESP32: esp_http_client (mbedTLS) and ESP-IDF mdns. Runs in the client's own task.
 #ifdef ESP_PLATFORM
 #include <esp_http_client.h>
+#include "i18n.h"
 
 #include <cstdio>
 
@@ -30,21 +31,21 @@ HttpAnswer http_post(const std::string &host, uint16_t port, bool tls, const std
   cfg.transport_type = tls ? HTTP_TRANSPORT_OVER_SSL : HTTP_TRANSPORT_OVER_TCP;
   esp_http_client_handle_t c = esp_http_client_init(&cfg);
   if (c == nullptr) {
-    a.error = "kein Speicher";
+    a.error = tr("kein Speicher");
     return a;
   }
   esp_http_client_set_header(c, "Content-Type", "application/json");
   esp_http_client_set_header(c, "Connection", "close");
   esp_err_t err = esp_http_client_open(c, (int) body.size());
   if (err != ESP_OK) {
-    a.error = tls ? "keine HTTPS-Verbindung" : "keine Verbindung";
+    a.error = tls ? tr("keine HTTPS-Verbindung") : tr("keine Verbindung");
     esp_http_client_cleanup(c);
     return a;
   }
   if (esp_http_client_write(c, body.data(), (int) body.size()) != (int) body.size()) {
-    a.error = "Senden fehlgeschlagen";
+    a.error = tr("Senden fehlgeschlagen");
   } else if (esp_http_client_fetch_headers(c) < 0) {
-    a.error = "keine Antwort";
+    a.error = tr("keine Antwort");
   } else {
     a.status = esp_http_client_get_status_code(c);
     char buf[512];

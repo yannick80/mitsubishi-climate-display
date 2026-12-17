@@ -2,6 +2,7 @@
 // preview. HTTPS is not offered here: the client then falls back to HTTP.
 #ifndef ESP_PLATFORM
 #include <arpa/inet.h>
+#include "i18n.h"
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -26,19 +27,19 @@ HttpAnswer http_post(const std::string &host, uint16_t port, bool tls, const std
                      const std::string &body, uint32_t timeout_ms) {
   HttpAnswer a;
   if (tls) {
-    a.error = "HTTPS gibt es hier nicht";
+    a.error = tr("HTTPS gibt es hier nicht");
     return a;
   }
   sockaddr_in addr{};
   addr.sin_family = AF_INET;
   addr.sin_port = htons(port);
   if (inet_pton(AF_INET, host.c_str(), &addr.sin_addr) != 1) {
-    a.error = "ungültige Adresse";
+    a.error = tr("ungültige Adresse");
     return a;
   }
   const int fd = socket(AF_INET, SOCK_STREAM, 0);
   if (fd < 0) {
-    a.error = "kein Socket";
+    a.error = tr("kein Socket");
     return a;
   }
   const long long deadline = now_ms() + timeout_ms;
@@ -49,14 +50,14 @@ HttpAnswer http_post(const std::string &host, uint16_t port, bool tls, const std
   };
   fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
   if (connect(fd, (sockaddr *) &addr, sizeof(addr)) != 0 && errno != EINPROGRESS) {
-    a.error = "Verbindung abgelehnt";
+    a.error = tr("Verbindung abgelehnt");
     close(fd);
     return a;
   }
   int err = 0;
   socklen_t len = sizeof(err);
   if (!wait(POLLOUT) || getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) != 0 || err != 0) {
-    a.error = err ? "Verbindung abgelehnt" : "keine Antwort";
+    a.error = err ? tr("Verbindung abgelehnt") : tr("keine Antwort");
     close(fd);
     return a;
   }
@@ -80,7 +81,7 @@ HttpAnswer http_post(const std::string &host, uint16_t port, bool tls, const std
   close(fd);
   const size_t head = raw.find("\r\n\r\n");
   if (raw.compare(0, 5, "HTTP/") != 0 || head == std::string::npos) {
-    a.error = "keine Antwort";
+    a.error = tr("keine Antwort");
     return a;
   }
   a.status = atoi(raw.c_str() + raw.find(' ') + 1);

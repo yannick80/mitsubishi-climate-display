@@ -8,7 +8,8 @@ Assistant, no cloud. Its look follows the MHI RC-ES1 wired remote.
 Only for Mitsubishi **Heavy Industries** units with a WF-RAC module, not for Mitsubishi
 **Electric** units (MELCloud, CN105).
 
-The display's texts are in German.
+The display speaks German or English: switch it under *Setup → Language* (or set the default
+with the `language` substitution before flashing).
 
 | Heating | Cooling, 3D Auto | Off | Fault |
 |---|---|---|---|
@@ -17,6 +18,10 @@ The display's texts are in German.
 | Menu | Menu (3D Auto) | Setup | Choosing the unit |
 |---|---|---|---|
 | ![](docs/preview-menu.png) | ![](docs/preview-menu-cooling.png) | ![](docs/preview-setup-start.png) | ![](docs/preview-setup-unit.png) |
+
+| English | Settings | Setup |
+|---|---|---|
+| ![](docs/preview-en-heating.png) | ![](docs/preview-en-menu.png) | ![](docs/preview-en-setup-start.png) |
 
 (Preview images with made-up values.)
 
@@ -27,6 +32,9 @@ The display's texts are in German.
 - **Menu** with everything the app offers: on/off, mode (auto, cool, heat, fan, dry), fan
   speed, vertical vane (swing, 4 positions), horizontal vane (swing, 7 positions), 3D AUTO;
   plus indoor and outdoor temperature, compressor, energy of the current run, fault code.
+- The **outdoor temperature** is the outdoor unit's own air sensor, as the module reports it
+  (the same value as in the app). It sits at the unit, so sun on it or its own operation can
+  make it differ from a weather station.
 - Several taps within one second go out as **one** command. Changed values are shown in yellow
   until the air conditioner confirms them.
 
@@ -35,19 +43,21 @@ Setting a vane by hand ends 3D AUTO, as on the remote.
 ## Setup
 
 Wi-Fi and the air conditioner are entered **on the display**; one build fits every display.
-The setup opens by itself on first start, later via *Menü → Einrichtung*.
+The setup opens by itself on first start, later via *Menu → Setup*.
 
-1. Tap **WLAN**, choose the network (2.4 GHz), enter the password.
-2. Tap **Klimaanlage**: the display lists the WF-RAC modules on the network (mDNS). The app shows
-   the end of the module id (e.g. "-e4-f5"). If it does not appear: "IP-Adresse eingeben …".
+1. Tap **Wi-Fi**, choose the network (2.4 GHz), enter the password.
+2. Tap **Air conditioner**: the display lists the WF-RAC modules on the network (mDNS). The app
+   shows the end of the module id (e.g. "-e4-f5"). If it does not appear: "Enter IP address …".
+3. **Language**: tap to switch between Deutsch and English. The choice is kept.
 
 New settings only take effect once the air conditioner answers with them; otherwise the old ones
 stay. If the module later gets another address, the display finds it again by its id.
 
 One display per air conditioner. On its first command the display registers at the module (as
 the app does, `updateAccountInfo`); the module has **four account slots** (firmware up to
-025/200). When all are taken the display says so ("alle vier Anmeldeplätze belegt"); reading
-still works. Newer module firmware (033/222) has no slots; the display detects that by itself.
+025/200). When all are taken the display says so; reading still works. Newer module firmware
+(033/222) has one shared account instead (account format V2); the display detects that by itself,
+also when a module is updated while the display runs.
 
 ## Alongside Home Assistant and the app
 
@@ -57,7 +67,7 @@ for Home Assistant can keep running. Good to know:
 - The module handles one request at a time. The display reads every 10 s (reads take no lock);
   Home Assistant usually once a minute.
 - **Write lock:** whoever sends a command locks out everyone else for 60 s. If Home Assistant or
-  the app has just sent one, the display shows "Gesperrt, gleich neuer Versuch" and sends its
+  the app has just sent one, the display shows "Locked, trying again shortly" and sends its
   command again as soon as the lock ends. The other way round, Home Assistant has to wait up to
   60 s after a command from the display (the integration retries by itself).
 - The module restarts about once an hour (gone for ~7 s). A single miss is not shown.
@@ -76,9 +86,8 @@ password is stored unencrypted in the display's flash; erase it before giving a 
 
 ## Status
 
-Tested on one display with a module on firmware WF-RAC-HTTPS 025/200 (account format V1):
-reading, registering and commands. The V2 account format of newer module firmware is only tested
-against the simulation in `tests/`.
+Tested on one display with modules on firmware WF-RAC-HTTPS 025/200 (account format V1) and
+033/222 (account format V2): reading, registering and commands.
 
 ## Layout and tests
 
@@ -87,6 +96,7 @@ against the simulation in `tests/`.
 | `components/mhi_aircon/` | `protocol` (state block, CRC, JSON, account format), `tables` (the app's temperature tables), `client` (own task: reading, commands, registration, write lock): plain C++. `transport_esp` (esp_http_client, mDNS) or `transport_posix` (desktop, HTTP only); `mhi_aircon` ties it to ESPHome |
 | `components/wifi_setup/` | Wi-Fi scan and trial connection |
 | `ui/` | User interface (LVGL), the same on the device and in the preview; `setup.*` is the setup |
+| `components/mhi_aircon/i18n.*` | The English for every German text (`tr()`); `tests/check_i18n.py` checks that none is missing |
 | `klima-display.yaml` | Hardware, Wi-Fi, brightness |
 
 ```bash
@@ -97,10 +107,11 @@ sh tests/run.sh
 sh tests/run-ui.sh
 ```
 
-`run.sh`: unit tests against answers captured from real modules, then the client against the
-simulation `tests/fake_aircon.py` (account V1/V2, write lock, full slots, no device).
+`run.sh`: the translation check, unit tests against answers captured from real modules, then the
+client against the simulation `tests/fake_aircon.py` (account V1/V2, firmware update, write lock,
+full slots, no device).
 `run-ui.sh`: the real user interface on the desktop against the simulation (setup by IP, keys,
-menu). `sh docs/render-preview.sh` renders the preview images.
+menu, English). `sh docs/render-preview.sh` renders the preview images.
 
 ## Credits and license
 

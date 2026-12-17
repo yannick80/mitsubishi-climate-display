@@ -46,8 +46,21 @@ esphome:
       - lambda: id(ac).demo(demo::cooling());
       - script.execute: update_ui
       - delay: 1s
+      - lambda: id(lcd).take_snapshot("menu-cooling.bmp");
+      # the same in English
       - lambda: |-
-          id(lcd).take_snapshot("menu-cooling.bmp");
+          mhi::language = mhi::ENGLISH;
+          id(ac).demo(demo::heating());
+          id(update_ui).execute();
+      - delay: 1s
+      - lambda: id(lcd).take_snapshot("en-menu.bmp");
+      - script.execute: show_main_page
+      - delay: 1s
+      - lambda: id(lcd).take_snapshot("en-heating.bmp");
+      - script.execute: show_setup_page
+      - delay: 1s
+      - lambda: |-
+          id(lcd).take_snapshot("en-setup-start.bmp");
           exit(0);
 
 host:
