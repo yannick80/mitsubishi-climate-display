@@ -11,7 +11,7 @@ inline mhi::State base() {
   s.s.setpoint = 23.0f;
   s.s.fan = 0;
   s.s.vane_ud = 1;
-  s.s.vane_lr = 4;
+  s.s.vane_lr = 3;
   s.indoor = 25.7f;
   s.outdoor = 10.0f;
   s.energy = 0.0f;
