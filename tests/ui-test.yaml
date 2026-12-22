@@ -69,6 +69,10 @@ esphome:
             {"vane ends 3D auto", []() { return !id(ac).pending(); }, []() {
                const auto &s = id(ac).state().s;
                check(s.vane_ud == 3 && !s.entrust, "vertical vane 3, 3D auto off");
+               // the unit's seven positions, left to right, then the two split ones
+               const char *const lr[] = {"Schwenken", "Ganz links", "Halb links", "Mitte", "Halb rechts", "Ganz rechts",
+                                         "Links-Rechts", "Rechts-Links"};
+               for (int i = 0; i < 8; i++) check(ui::vane_lr_name(i) == lr[i], "horizontal vane " + ui::vane_lr_name(i));
              }, 15000},
             {"setup for the language", yes, []() {
                check(id(ui_language) == 0 && !mhi::english(), "German at first");

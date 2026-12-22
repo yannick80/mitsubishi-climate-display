@@ -77,8 +77,9 @@ inline std::string vane_ud_name(int v) {
   return v >= 0 && v <= 4 ? tr(N[v]) : "–";
 }
 inline std::string vane_lr_name(int v) {
-  static const char *const N[] = {"Schwenken", "Ganz links", "Links", "Halb links", "Mitte", "Halb rechts", "Rechts",
-                                  "Ganz rechts"};
+  // Positions 6 and 7 split the air to both sides (pywfrac: left_right, right_left).
+  static const char *const N[] = {"Schwenken",   "Ganz links",  "Halb links",   "Mitte",
+                                  "Halb rechts", "Ganz rechts", "Links-Rechts", "Rechts-Links"};
   return v >= 0 && v <= 7 ? tr(N[v]) : "–";
 }
 
